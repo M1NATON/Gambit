@@ -1,0 +1,816 @@
+use crate::engine::{Line, MATE, legal};
+use serde::{Deserialize, Serialize};
+use shakmaty::{
+    CastlingMode, Chess, Color, Move, Position, Role, Square, fen::Fen, san::SanPlus, uci::UciMove,
+};
+use std::path::PathBuf;
+
+pub const AUTO: usize = 4;
+pub const LEVELS: [&str; 5] = ["Новичок", "Любитель", "Опытный", "Мастер", "Адаптивный"];
+fn legacy_start() -> usize {
+    usize::MAX
+}
+pub const GRADES: [&str; 6] = [
+    "Лучший ход",
+    "Отличный ход",
+    "Хороший ход",
+    "Неточность",
+    "Ошибка",
+    "Зевок",
+];
+pub const MARKS: [&str; 6] = ["★", "!", "✓", "?!", "?", "??"];
+pub fn side(c: Color) -> &'static str {
+    if c.is_white() {
+        "Белые"
+    } else {
+        "Чёрные"
+    }
+}
+pub fn dest(m: Move) -> Square {
+    UciMove::from_standard(m).to().unwrap()
+}
+pub fn piece(r: Role) -> &'static str {
+    match r {
+        Role::King => "Король",
+        Role::Queen => "Ферзь",
+        Role::Bishop => "Слон",
+        Role::Knight => "Конь",
+        Role::Rook => "Ладья",
+        Role::Pawn => "Пешка",
+    }
+}
+pub fn object(r: Role) -> &'static str {
+    match r {
+        Role::King => "короля",
+        Role::Queen => "ферзя",
+        Role::Bishop => "слона",
+        Role::Knight => "коня",
+        Role::Rook => "ладью",
+        Role::Pawn => "пешку",
+    }
+}
+pub fn value(r: Role) -> i32 {
+    match r {
+        Role::Pawn => 1,
+        Role::Knight | Role::Bishop => 3,
+        Role::Rook => 5,
+        Role::Queen => 9,
+        Role::King => 100,
+    }
+}
+pub fn fen(s: &str) -> Chess {
+    s.parse::<Fen>()
+        .unwrap()
+        .into_position(CastlingMode::Standard)
+        .unwrap()
+}
+pub const PUZZLES: [(&str, &str); 10] = [
+    (
+        "Последняя горизонталь",
+        "6k1/5ppp/8/8/8/8/8/4R1K1 w - - 0 1",
+    ),
+    ("Под защитой короля", "7k/8/5K2/8/8/8/8/6Q1 w - - 0 1"),
+    (
+        "Открытая диагональ",
+        "rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2",
+    ),
+    ("Две ладьи", "k7/7R/3R4/8/8/8/8/6K1 w - - 0 1"),
+    ("Спёртый мат", "6rk/6pp/8/4N3/8/8/8/6K1 w - - 0 1"),
+    ("На краю доски", "7k/8/6K1/8/8/8/8/R7 w - - 0 1"),
+    ("Чёрные атакуют", "4r1k1/8/8/8/8/8/5PPP/6K1 b - - 0 1"),
+    (
+        "Мат в дебюте",
+        "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+    ),
+    ("Превращение", "6k1/3P1ppp/8/8/8/8/8/K7 w - - 0 1"),
+    ("Конь и ладья", "7k/6p1/5N2/8/8/8/8/R5K1 w - - 0 1"),
+];
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct Record {
+    pub black: bool,
+    pub level: usize,
+    pub two: bool,
+    pub moves: Vec<String>,
+    pub lines: Vec<Vec<Line>>,
+    pub resigned: bool,
+    #[serde(default)]
+    pub agreed_draw: bool,
+    #[serde(default)]
+    pub assisted: Vec<usize>,
+    #[serde(default = "legacy_start")]
+    pub measured_from: usize,
+    #[serde(default)]
+    pub initial_level: usize,
+}
+impl Record {
+    pub fn player(&self) -> Color {
+        if self.black {
+            Color::Black
+        } else {
+            Color::White
+        }
+    }
+    pub fn label(&self) -> String {
+        if self.two {
+            "Два игрока".into()
+        } else {
+            format!("{} · {}", side(self.player()), LEVELS[self.level.min(AUTO)])
+        }
+    }
+}
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Library {
+    pub current: Record,
+    pub past: Vec<Record>,
+    pub palette: usize,
+    pub hide_eval: bool,
+    pub motion_off: bool,
+    pub hide_dots: bool,
+    pub solved: Vec<usize>,
+    pub random_side: bool,
+}
+impl Library {
+    pub fn path() -> PathBuf {
+        #[cfg(windows)]
+        let data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+        #[cfg(target_os = "macos")]
+        let data = std::env::home_dir().map(|p| p.join("Library/Application Support"));
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let data = std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::home_dir().map(|p| p.join(".local/share")));
+        data.unwrap_or_else(std::env::temp_dir)
+            .join("GambitChess")
+            .join("games.json")
+    }
+    pub fn load() -> Self {
+        std::fs::read(Self::path())
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+    pub fn save(&self) -> anyhow::Result<()> {
+        let path = Self::path();
+        std::fs::create_dir_all(path.parent().unwrap())?;
+        let temp = path.with_extension("tmp");
+        std::fs::write(&temp, serde_json::to_vec(self)?)?;
+        std::fs::rename(temp, path)?;
+        Ok(())
+    }
+    pub fn start(&mut self, mut game: Record, random: bool) {
+        self.random_side = random;
+        if random {
+            game.black = fastrand::bool();
+        }
+        self.replace(game);
+    }
+    pub fn replace(&mut self, new: Record) {
+        let old = std::mem::replace(&mut self.current, new);
+        if !old.moves.is_empty() || old.resigned {
+            self.past.insert(0, old)
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Frame {
+    pub pos: Chess,
+    pub played: Option<Move>,
+    pub san: String,
+    pub lines: Vec<Line>,
+    pub ending: Option<String>,
+}
+impl Frame {
+    pub fn new(pos: Chess) -> Self {
+        Self {
+            pos,
+            played: None,
+            san: String::new(),
+            lines: vec![],
+            ending: None,
+        }
+    }
+    pub fn evaluation(&self) -> Option<i32> {
+        if self.pos.is_checkmate() {
+            Some(-MATE)
+        } else if self.ending.is_some() {
+            Some(0)
+        } else {
+            self.lines.first().map(|l| l.score)
+        }
+    }
+    pub fn white_score(&self) -> Option<i32> {
+        self.evaluation()
+            .map(|v| if self.pos.turn().is_white() { v } else { -v })
+    }
+}
+pub struct Game {
+    pub frames: Vec<Frame>,
+    pub settings: Record,
+}
+impl Game {
+    pub fn load(mut record: Record) -> Self {
+        record.level = record.level.min(AUTO);
+        record.initial_level = record.initial_level.min(3);
+        record.measured_from = record.measured_from.min(record.moves.len());
+        let moves = std::mem::take(&mut record.moves);
+        let lines = std::mem::take(&mut record.lines);
+        let mut game = Self {
+            frames: vec![Frame::new(Chess::default())],
+            settings: record,
+        };
+        for token in moves {
+            if game.last().ending.is_some() {
+                break;
+            }
+            let Some(m) = legal(&game.last().pos, &token) else {
+                break;
+            };
+            game.push(m);
+        }
+        for (frame, lines) in game.frames.iter_mut().zip(lines) {
+            frame.lines = lines
+                .into_iter()
+                .filter(|l| l.first(&frame.pos).is_some())
+                .collect()
+        }
+        game
+    }
+    pub fn record(&self) -> Record {
+        Record {
+            moves: self.moves().collect(),
+            lines: self.frames.iter().map(|f| f.lines.clone()).collect(),
+            ..self.settings.clone()
+        }
+    }
+    pub fn moves(&self) -> impl Iterator<Item = String> + '_ {
+        self.frames
+            .iter()
+            .filter_map(|f| f.played.map(|m| UciMove::from_standard(m).to_string()))
+    }
+    pub fn last(&self) -> &Frame {
+        self.frames.last().unwrap()
+    }
+    pub fn len(&self) -> usize {
+        self.frames.len() - 1
+    }
+    pub fn bot(&self) -> bool {
+        !self.settings.two && self.last().pos.turn() != self.settings.player()
+    }
+    pub fn undo_at(&self) -> Option<usize> {
+        (1..=self.len())
+            .rev()
+            .find(|&i| self.settings.two || self.frames[i - 1].pos.turn() == self.settings.player())
+            .map(|i| i - 1)
+    }
+    pub fn result(&self) -> Option<String> {
+        if self.settings.agreed_draw {
+            Some("Ничья по соглашению".into())
+        } else if self.settings.resigned {
+            Some(format!(
+                "{} выиграли. Сдача партии",
+                side(!self.last().pos.turn())
+            ))
+        } else {
+            self.last().ending.clone()
+        }
+    }
+    pub fn push(&mut self, m: Move) {
+        let mut pos = self.last().pos.clone();
+        let san = SanPlus::from_move_and_play_unchecked(&mut pos, m).to_string();
+        let ending = if pos.is_checkmate() {
+            Some(format!("Мат. {} выиграли", side(!pos.turn())))
+        } else if pos.is_stalemate() {
+            Some("Ничья — пат".into())
+        } else if pos.is_insufficient_material() {
+            Some("Ничья — недостаточно материала".into())
+        } else if pos.halfmoves() >= 100 {
+            Some("Ничья — правило 50 ходов".into())
+        } else if self
+            .frames
+            .iter()
+            .rev()
+            .take(pos.halfmoves() as usize)
+            .filter(|f| f.pos == pos)
+            .count()
+            >= 2
+        {
+            Some("Ничья — повторение позиции".into())
+        } else {
+            None
+        };
+        self.frames.push(Frame {
+            pos,
+            played: Some(m),
+            san,
+            ending,
+            lines: vec![],
+        });
+    }
+    pub fn grade(&self, i: usize) -> Option<usize> {
+        if i == 0 {
+            return None;
+        }
+        let (a, b) = (&self.frames[i - 1], &self.frames[i]);
+        let best = a.lines.first()?;
+        let after = -b.evaluation()?;
+        if best.first(&a.pos) == b.played || b.pos.is_checkmate() {
+            return Some(0);
+        }
+        let before = best.score;
+        if after < -29000 && before >= -29000 {
+            return Some(5);
+        }
+        if before > 29000 && after <= 29000 {
+            return Some(if after < 200 { 5 } else { 3 });
+        }
+        let win = |n: i32| (n as f32 / 600.).tanh();
+        let penalty = ((before - after) as f32).min(1100. * (win(before) - win(after)));
+        Some(match penalty as i32 {
+            ..25 => 1,
+            25..65 => 2,
+            65..140 => 3,
+            140..275 => 4,
+            _ => 5,
+        })
+    }
+    pub fn choose(&self) -> Option<Move> {
+        let f = self.last();
+        let best = f.lines.first()?;
+        let level = self.strength();
+        if level == 3 || (best.score == MATE - 1 && level > 0) {
+            return best.first(&f.pos);
+        }
+        if fastrand::f32() < [0.50, 0.22, 0.045][level] {
+            let options = f.pos.legal_moves();
+            let captures = options
+                .iter()
+                .copied()
+                .filter(|m| m.capture().is_some_and(|r| value(r) >= value(m.role())))
+                .collect::<Vec<_>>();
+            if !captures.is_empty() && fastrand::bool() {
+                return Some(captures[fastrand::usize(..captures.len())]);
+            }
+            return Some(options[fastrand::usize(..options.len())]);
+        }
+        let choices = f
+            .lines
+            .iter()
+            .filter(|l| best.score - l.score <= [450, 160, 50][level])
+            .collect::<Vec<_>>();
+        choices[fastrand::usize(..choices.len())].first(&f.pos)
+    }
+    pub fn pgn(&self) -> String {
+        let result = if self.last().pos.is_checkmate() || self.settings.resigned {
+            if self.last().pos.turn().is_white() {
+                "0-1"
+            } else {
+                "1-0"
+            }
+        } else if self.result().is_some() {
+            "1/2-1/2"
+        } else {
+            "*"
+        };
+        let mut s = format!("[Event \"Gambit\"]\n[Result \"{result}\"]\n\n");
+        for (i, f) in self.frames.iter().skip(1).enumerate() {
+            if i % 2 == 0 {
+                s.push_str(&format!("{}. ", i / 2 + 1))
+            }
+            s.push_str(&f.san);
+            s.push(' ');
+        }
+        s + result
+    }
+}
+
+fn attacked(pos: &Chess, square: Square, by: Color) -> bool {
+    pos.board()
+        .attacks_to(square, by, pos.board().occupied())
+        .any()
+}
+
+pub fn explain(pos: &Chess, m: Move, hint: bool) -> String {
+    let mut next = pos.clone();
+    next.play_unchecked(m);
+    let from = m.from().unwrap();
+    let to = dest(m);
+    let us = pos.turn();
+    let name = piece(m.role());
+    let board = next.board();
+    let reach = board.attacks_from(to);
+    let targets = (reach & board.by_color(!us))
+        .into_iter()
+        .filter(|&sq| {
+            value(board.role_at(sq).unwrap()) > value(m.role()) || !attacked(&next, sq, !us)
+        })
+        .collect::<Vec<_>>();
+    let center = [Square::D4, Square::D5, Square::E4, Square::E5]
+        .into_iter()
+        .filter(|s| reach.contains(*s))
+        .map(|s| s.to_string())
+        .collect::<Vec<_>>()
+        .join(" и ");
+    let answer = |idea: &str, why: String| if hint { idea.to_string() } else { why };
+    if next.is_checkmate() {
+        return answer(
+            "Есть мат в один ход. Какие поля рядом с королём уже перекрыты?",
+            format!(
+                "Мат! После хода на {to} король не может отойти, закрыться или взять атакующую фигуру."
+            ),
+        );
+    }
+    if m.is_castle() {
+        return answer(
+            "Как укрыть короля и одновременно включить в игру ладью?",
+            "Рокировка уводит короля из центра и приближает ладью к центральным линиям.".into(),
+        );
+    }
+    if let Some(r) = m.promotion() {
+        return answer(
+            "Проведите пешку на последнюю горизонталь. Какую фигуру выбрать?",
+            format!(
+                "Превращение на {to} даёт вам новую фигуру — {}.",
+                piece(r).to_lowercase()
+            ),
+        );
+    }
+    if pos.is_check() {
+        return answer(
+            "Сначала выйдите из-под шаха. Можно взять атакующую фигуру, закрыться или отойти.",
+            format!(
+                "{name} с {from} снимает шах. Теперь проверьте, остались ли у соперника другие угрозы."
+            ),
+        );
+    }
+    if targets.len() >= 2 {
+        let describe = |sq| format!("{} на {sq}", object(board.role_at(sq).unwrap()));
+        return answer(
+            "Найдите двойное нападение. Какая фигура может атаковать сразу две цели?",
+            format!(
+                "Вилка! {name} на {to} атакует {} и {}.",
+                describe(targets[0]),
+                describe(targets[1])
+            ),
+        );
+    }
+    if let Some(r) = m.capture() {
+        let detail = if next.is_check() {
+            "К тому же это шах."
+        } else if !attacked(&next, to, !us) {
+            "Соперник не может сразу взять в ответ."
+        } else if value(r) > value(m.role()) {
+            "Вы берёте более ценную фигуру."
+        } else {
+            "Посчитайте материал после ответного взятия."
+        };
+        return answer(
+            &format!("Проверьте взятия. Чем можно забрать {}?", object(r)),
+            format!(
+                "{name} забирает {}{}. {detail}",
+                object(r),
+                if m.is_en_passant() {
+                    " на проходе"
+                } else {
+                    ""
+                }
+            ),
+        );
+    }
+    if next.is_check() {
+        return answer(
+            "Рассмотрите все шахи. Какой из них ограничит возможности соперника?",
+            format!(
+                "Шах вынуждает соперника защищать короля. Число возможных ответов — {}.",
+                next.legal_moves().len()
+            ),
+        );
+    }
+    if attacked(pos, from, !us) && !attacked(&next, to, !us) {
+        return answer(
+            &format!("{name} на {from} под ударом. Найдите безопасное поле."),
+            format!("{name} уходит из-под удара. Соперник не контролирует поле {to}."),
+        );
+    }
+    if let Some(&sq) = targets.first() {
+        let target = object(board.role_at(sq).unwrap());
+        return answer(
+            &format!("Как создать угрозу, напав на {target} на {sq}?"),
+            format!(
+                "{name} на {to} нападает на {target} на {sq}. Посмотрите, куда эта фигура может отойти."
+            ),
+        );
+    }
+    if m.role() == Role::Pawn && [Square::D4, Square::D5, Square::E4, Square::E5].contains(&to) {
+        let targets = reach
+            .into_iter()
+            .map(|s| s.to_string())
+            .collect::<Vec<_>>()
+            .join(" и ");
+        return answer(
+            "Попробуйте занять центр одной из пешек на линиях d или e.",
+            format!(
+                "Пешка на {to} занимает центр и контролирует {targets}. Это мешает сопернику разместить там фигуру."
+            ),
+        );
+    }
+    if matches!(m.role(), Role::Knight | Role::Bishop)
+        && from.rank() == us.backrank()
+        && pos.fullmoves().get() < 14
+    {
+        let effect = if center.is_empty() {
+            format!("освобождает поле {from}")
+        } else {
+            format!("контролирует {center}")
+        };
+        return answer(
+            &format!(
+                "Выведите в игру {} с {from}. Найдите для него активное поле.",
+                object(m.role())
+            ),
+            format!("{name} выходит с начальной горизонтали и {effect}."),
+        );
+    }
+    for sq in reach & board.by_color(us) {
+        if attacked(&next, sq, !us) && board.role_at(sq) != Some(Role::King) {
+            return answer(
+                &format!("Фигура на {sq} под ударом. Как добавить защитника?"),
+                format!(
+                    "{name} с {to} защищает {} на {sq}.",
+                    object(board.role_at(sq).unwrap())
+                ),
+            );
+        }
+    }
+    if !center.is_empty() {
+        return answer(
+            "Как усилить контроль над центральными полями?",
+            format!(
+                "{name} с {to} контролирует {center}. Это ограничивает возможности соперника в центре."
+            ),
+        );
+    }
+    let advice = if attacked(&next, to, !us) {
+        "Поле под ударом. Рассчитайте продолжение после взятия."
+    } else {
+        "Соперник не атакует это поле. Проверьте его шахи и взятия."
+    };
+    answer(
+        &format!(
+            "Обратите внимание на {} на {from}. Сравните возможные ходы этой фигуры.",
+            object(m.role())
+        ),
+        format!("{name} переходит на {to}. {advice}"),
+    )
+}
+pub fn feedback(a: &Frame, b: &Frame, grade: usize) -> String {
+    let played = b.played.unwrap();
+    if grade < 3 {
+        if let Some(draw) = &b.ending
+            && !b.pos.is_checkmate()
+        {
+            return draw.clone();
+        }
+        return explain(&a.pos, played, false);
+    }
+    let Some(reply) = b.lines.first() else {
+        return "Этот ход приводит к ничьей. Сравните его с лучшим вариантом.".into();
+    };
+    let san = reply.san(&b.pos, 1);
+    if reply.score > 29000 && a.lines[0].score >= -29000 {
+        return format!(
+            "Теперь соперник может поставить мат. Первый ход — {san}. Проверьте, как перекрыть угрозу заранее."
+        );
+    }
+    if a.lines[0].score > 29000 {
+        return "Упущен форсированный мат. Сравните свой ход с лучшим и проверьте все ответы на шах.".into();
+    }
+    if let Some(m) = reply.first(&b.pos) {
+        if let Some(r) = m.capture()
+            && !m.is_en_passant()
+        {
+            let victim = object(r);
+            let sq = dest(m);
+            if !attacked(&b.pos, sq, a.pos.turn()) {
+                return format!(
+                    "После {san} соперник заберёт {victim} на {sq}. Эту фигуру никто не защищает."
+                );
+            }
+            if value(r) > value(m.role()) {
+                return format!(
+                    "{san} выигрывает материал при размене. За {victim} на {sq} соперник отдаёт менее ценную фигуру."
+                );
+            }
+        }
+        if let Some(r) = m.capture() {
+            return format!(
+                "После {san} соперник забирает {}. Перед ходом проверьте ответные взятия.",
+                object(r)
+            );
+        }
+        if a.pos == Chess::default() {
+            let why = match UciMove::from_standard(played).to_string().as_str() {
+                "f2f3" => "Пешка на f3 закрывает выход коню и открывает диагональ e1–h4 к королю.",
+                "g2g4" => "Пешка далеко от центра, а на королевском фланге стало меньше защиты.",
+                "a2a3" | "a2a4" | "h2h3" | "h2h4" => {
+                    "Крайняя пешка не борется за центр. Соперник может занять его первым."
+                }
+                "g1h3" | "b1a3" => {
+                    "На краю доски конь контролирует меньше полей, чем на c3 или f3."
+                }
+                _ => "",
+            };
+            if !why.is_empty() {
+                return format!("{why} Сильный ответ — {san}.");
+            }
+        }
+        if let Some(best) = a.lines[0].first(&a.pos)
+            && let Some(r) = best.capture()
+            && !best.is_en_passant()
+            && !attacked(&a.pos, dest(best), b.pos.turn())
+        {
+            return format!(
+                "Можно было взять незащищённую фигуру — {} на {}. Теперь у соперника есть {san}.",
+                object(r),
+                dest(best)
+            );
+        }
+        return format!("Сильный ответ — {san}. {}", explain(&b.pos, m, false));
+    }
+    "Сравните ход с лучшим вариантом.".into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn special_moves_and_castle_target() {
+        let c = fen("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1");
+        let castle = legal(&c, "e1g1").unwrap();
+        assert_eq!(dest(castle), Square::G1);
+        assert!(explain(&c, castle, false).contains("Рокировка"));
+        let ep = fen("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2");
+        assert!(legal(&ep, "e5d6").unwrap().is_en_passant());
+        let p = fen(PUZZLES[8].1);
+        assert_eq!(
+            p.legal_moves().iter().filter(|m| m.is_promotion()).count(),
+            4
+        );
+    }
+    #[test]
+    fn puzzles_have_mates() {
+        for (name, s) in PUZZLES {
+            let p = fen(s);
+            assert!(
+                p.legal_moves()
+                    .iter()
+                    .any(|&m| p.clone().play(m).unwrap().is_checkmate()),
+                "{name}"
+            )
+        }
+    }
+    #[test]
+    fn repeat_and_restore() {
+        let mut g = Game::load(Record::default());
+        for u in ["g1f3", "g8f6", "f3g1", "f6g8"].repeat(2) {
+            g.push(legal(&g.last().pos, u).unwrap())
+        }
+        assert!(g.result().unwrap().contains("повторение"));
+        assert_eq!(Game::load(g.record()).pgn(), g.pgn());
+        assert_eq!(g.undo_at(), Some(6))
+    }
+    #[test]
+    fn blunder_and_mate() {
+        let mut g = Game::load(Record::default());
+        for u in ["f2f3", "e7e5", "g2g4", "d8h4"] {
+            g.push(legal(&g.last().pos, u).unwrap())
+        }
+        for (i, u, score) in [(2, "e2e4", -75), (3, "d8h4", MATE - 1)] {
+            g.frames[i].lines.push(Line {
+                depth: 12,
+                score,
+                moves: vec![u.into()],
+            })
+        }
+        assert_eq!(g.grade(3), Some(5));
+        assert_eq!(g.grade(4), Some(0));
+        assert!(g.pgn().ends_with("Qh4# 0-1"));
+    }
+}
+
+pub fn input_matches(m: Move, from: Square, to: Square) -> bool {
+    (m.from() == Some(from) && dest(m) == to)
+        || matches!(m,Move::Castle{king,rook} if (from==king && to==rook)||(from==rook && to==king))
+}
+
+// Called only after legal move matching failed. This never grants a right to castle.
+pub fn castle_obstacle(pos: &Chess, from: Square, to: Square) -> Option<String> {
+    use shakmaty::{CastlingSide, File};
+    let us = pos.turn();
+    let home = us.backrank();
+    let king = Square::from_coords(File::E, home);
+    if pos.board().king_of(us) != Some(king) || from.rank() != home || to.rank() != home {
+        return None;
+    }
+    let target = if from == king {
+        to
+    } else if to == king && pos.board().piece_at(from) == Some(us.rook()) {
+        from
+    } else {
+        return None;
+    };
+    let short = match target.file() {
+        File::G | File::H => true,
+        File::C | File::A => false,
+        _ => return None,
+    };
+    let side = CastlingSide::from_king_side(short);
+    if !pos.castles().has(us, side) {
+        return Some("Право на эту рокировку потеряно. Король или ладья уже ходили, либо исходная ладья взята.".into());
+    }
+    if pos.is_check() {
+        return Some("Король под шахом. Сначала защититесь от шаха.".into());
+    }
+    let blocked = pos.castles().path(us, side) & pos.board().occupied();
+    if blocked.any() {
+        let squares = blocked
+            .into_iter()
+            .map(|s| s.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Some(format!(
+            "Путь между королём и ладьёй занят. Нужно освободить {squares}."
+        ));
+    }
+    for sq in [side.rook_to(us), side.king_to(us)] {
+        let attacks = pos
+            .board()
+            .attacks_to(sq, !us, pos.board().occupied().without(king));
+        if let Some(attacker) = attacks.first() {
+            return Some(format!(
+                "Фигура с {attacker} атакует {sq}. Королю нельзя проходить через битое поле или останавливаться на нём."
+            ));
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod castling_tests {
+    use super::*;
+    #[test]
+    fn both_colors_both_wings_and_gestures() {
+        for turn in ["w", "b"] {
+            let pos = fen(&format!("r3k2r/8/8/8/8/8/8/R3K2R {turn} KQkq - 0 1"));
+            let moves: Vec<_> = pos
+                .legal_moves()
+                .into_iter()
+                .filter(|m| m.is_castle())
+                .collect();
+            assert_eq!(moves.len(), 2);
+            for m in moves {
+                let Move::Castle { king, rook } = m else {
+                    unreachable!()
+                };
+                let side = shakmaty::CastlingSide::from_king_side(rook > king);
+                for (from, to) in [(king, rook), (king, dest(m)), (rook, king)] {
+                    assert!(input_matches(m, from, to));
+                }
+                let mut next = pos.clone();
+                next.play_unchecked(m);
+                assert_eq!(
+                    next.board().piece_at(side.king_to(pos.turn())),
+                    Some(pos.turn().king())
+                );
+                assert_eq!(
+                    next.board().piece_at(side.rook_to(pos.turn())),
+                    Some(pos.turn().rook())
+                );
+            }
+        }
+    }
+    #[test]
+    fn cannot_castle_through_check_or_after_moving() {
+        for (fen_str, reason) in [
+            ("4kr2/8/8/8/8/8/8/4K2R w K - 0 1", "f1"),
+            ("4k1r1/8/8/8/8/8/8/4K2R w K - 0 1", "g1"),
+            ("k3r3/8/8/8/8/8/8/4K2R w K - 0 1", "шахом"),
+            ("4k3/8/8/8/8/8/8/4KB1R w K - 0 1", "f1"),
+            ("4k3/8/8/8/8/8/8/4K2R w - - 0 1", "потеряно"),
+        ] {
+            let pos = fen(fen_str);
+            assert!(
+                !pos.legal_moves()
+                    .iter()
+                    .any(|&m| input_matches(m, Square::E1, Square::H1))
+            );
+            assert!(
+                castle_obstacle(&pos, Square::E1, Square::H1)
+                    .unwrap()
+                    .contains(reason)
+            );
+        }
+    }
+}

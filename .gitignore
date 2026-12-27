@@ -1,0 +1,9 @@
+/target/
+/dist/
+/engine/stockfish/
+*.log
+*.pdb
+.DS_Store
+games.json
+profiles.json
+.env*
