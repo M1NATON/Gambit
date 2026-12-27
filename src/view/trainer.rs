@@ -45,20 +45,70 @@ impl Gambit {
                 "Every 3 independent moves, the bot adjusts to your play."
             ),
         };
-        let picker = picker
-            .child(choice(
-                btn(
-                    ("level", AUTO),
-                    tr!("Адаптивный", "Adaptive"),
-                    Action::Level(AUTO),
-                    cx,
+        let picker = picker.child(
+            row()
+                .gap_2()
+                .child(
+                    choice(
+                        btn(
+                            ("level", AUTO),
+                            tr!("Адаптивный", "Adaptive"),
+                            Action::Level(AUTO),
+                            cx,
+                        )
+                        .icon(icon("brain-circuit")),
+                        d.level == AUTO,
+                        compact,
+                        cx,
+                    )
+                    .flex_1(),
                 )
-                .icon(icon("brain-circuit")),
-                d.level == AUTO,
-                compact,
-                cx,
-            ))
-            .child(dim(desc, cx).line_height(rems(1.15)));
+                .child(
+                    choice(
+                        btn("elo", tr!("По Эло", "By Elo"), Action::Level(ELO), cx)
+                            .icon(icon("target")),
+                        d.level == ELO,
+                        compact,
+                        cx,
+                    )
+                    .flex_1(),
+                ),
+        );
+        if d.level == ELO {
+            let n = d.rating();
+            let i = RATINGS.iter().position(|v| *v == n).unwrap();
+            let mut r = row().gap_1();
+            for (id, delta) in [
+                ("elo-fast-down", -5),
+                ("elo-down", -1),
+                ("elo-up", 1),
+                ("elo-fast-up", 5),
+            ] {
+                if delta == 1 {
+                    r = r.child(
+                        row()
+                            .flex_1()
+                            .justify_center()
+                            .child(label(d.level_name()).text_color(cx.theme().primary)),
+                    );
+                }
+                let index = i.saturating_add_signed(delta).min(RATINGS.len() - 1);
+                let arrow = match delta {
+                    -5 => "chevrons-left",
+                    -1 => "chevron-left",
+                    1 => "chevron-right",
+                    _ => "chevrons-right",
+                };
+                r = r.child(
+                    btn(id, "", Action::Rating(RATINGS[index]), cx)
+                        .icon(icon(arrow))
+                        .size_8()
+                        .disabled(index == i),
+                );
+            }
+            return picker.child(r).when(!compact || self.panel==Panel::Difficulty,|p|p.child(dim(if n<1320 {tr!("Учебная имитация до 1320 Эло. Рейтинг приблизительный.","Simulated below 1320 Elo. Approximate strength.")}else{tr!("Цель Stockfish от 1320 до 3190. Сила зависит от времени на ход.","Stockfish target from 1320 to 3190. Strength depends on time per move.")},cx)));
+        }
+        let picker = picker.child(dim(desc, cx).line_height(rems(1.15)));
         if self.panel != Panel::Difficulty {
             return picker;
         }

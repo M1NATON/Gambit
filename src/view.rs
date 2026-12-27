@@ -1,4 +1,5 @@
 mod dashboard;
+mod preferences;
 mod profile;
 mod trainer;
 use super::*;
@@ -237,6 +238,25 @@ impl Gambit {
         }
         let bar = bar
             .child(spacer())
+            .when(self.update.available(), |r| {
+                r.child(
+                    div().occlude().mr_2().child(
+                        btn(
+                            "update-alert",
+                            if width < 1080. {
+                                "↑"
+                            } else {
+                                tr!("Обновление", "Update")
+                            },
+                            Action::Panel(Panel::Updates),
+                            cx,
+                        )
+                        .tooltip(tr!("Открыть обновления", "Open updates"))
+                        .text_color(cx.theme().primary)
+                        .h_8(),
+                    ),
+                )
+            })
             .when(self.error.is_some() || self.save_failed, |r| {
                 r.child(
                     dim(
@@ -371,7 +391,7 @@ impl Gambit {
             let name = if mode == AUTO {
                 tr_format!("Авто · {}", "Auto · {}", levels()[self.game.strength()])
             } else {
-                levels()[mode].into()
+                self.game.settings.level_name()
             };
             r = r.child(
                 btn("difficulty", name, Action::Panel(Panel::Difficulty), cx)
@@ -1596,6 +1616,8 @@ impl Gambit {
             Panel::Guide => tr!("Как играть", "Getting started"),
             Panel::Difficulty => tr!("Сила соперника", "Opponent strength"),
             Panel::Setup => tr!("Новая партия", "New game"),
+            Panel::Engine => tr!("Движок", "Engine"),
+            Panel::Updates => tr!("Обновления", "Updates"),
             Panel::Settings => tr!("Настройки", "Settings"),
             Panel::History => tr!("История партий", "Game history"),
             Panel::Resign => tr!("Сдать партию?", "Resign game?"),
@@ -1682,7 +1704,7 @@ impl Gambit {
                         }
                         colors
                     })
-                    .when(self.random_side && !compact, |p| {
+                    .when(self.random_side && !compact && d.level!=ELO, |p| {
                         p.child(dim(
                             tr!("Цвет определяется заново при каждом старте. Шансы 50 на 50.", "Your color is chosen at random each game. Equal chances for either side."),
                             cx,
@@ -1690,7 +1712,7 @@ impl Gambit {
                     })
                     .child(spacer())
                     .child(dim(
-                        if self.library.current.moves.is_empty() && d.two {
+                        if compact && !d.two && d.level==ELO && d.rating()<1320 { tr!("≈ Учебная имитация до 1320 Эло.","≈ Simulated below 1320 Elo.") } else if self.library.current.moves.is_empty() && d.two {
                             tr!("Белые всегда ходят первыми.", "White always moves first.")
                         } else if self.library.current.moves.is_empty() {
                             tr!("Можно изменить уровень во время игры.", "You can change the level during play.")
@@ -1805,8 +1827,13 @@ impl Gambit {
                 }
                 pane = pane.child(spacer()).child(btn("guide-play",tr!("К доске", "Back to board"),Action::Cancel,cx).primary().h_11());
             }
+            Panel::Engine=>pane=pane.child(self.engine_options(compact,cx)),
+            Panel::Updates=>pane=pane.child(self.update_options(cx)),
             Panel::Settings => {
                 pane = pane.child(self.languages(cx))
+                    .child(row().gap_2()
+                        .child(btn("engine-options",tr!("Движок","Engine"),Action::Panel(Panel::Engine),cx).icon(icon("brain-circuit")).h_9().flex_1())
+                        .child(btn("updates",tr!("Обновления","Updates"),Action::Panel(Panel::Updates),cx).h_9().flex_1().selected(self.update.available())))
                     .child(btn("guide", tr!("Как играть", "Getting started"), Action::Panel(Panel::Guide), cx).icon(icon("circle-help")).h_9())
                     .child(
                         btn(
@@ -1843,7 +1870,7 @@ impl Gambit {
                     .child(btn("dots",tr!("Возможные ходы", "Legal moves"),Action::Dots,cx).selected(!self.library.hide_dots).when(!self.library.hide_dots,|b|b.icon(icon("check"))))
                     .child(btn("eval",tr!("Оценка позиции", "Evaluation"),Action::Eval,cx).selected(!self.library.hide_eval).when(!self.library.hide_eval,|b|b.icon(icon("check"))))
                     .when(!compact, |v| v.child(label(tr!("Управление", "Controls"))).child(dim(tr!("Стрелки и Enter — выбрать поле. H — подсказка, F — переворот, Ctrl+Z — отмена. Ctrl+← и Ctrl+→ — просмотр партии.", "Use arrows and Enter to select a square. H for hints, F to flip, Ctrl+Z to undo. Ctrl+← and Ctrl+→ to review."),cx)))
-                    .when(!compact, |p|p.child(spacer()).child(dim(tr!("Гамбит   ·   Stockfish 19   ·   Офлайн", "Gambit   ·   Stockfish 19   ·   Offline"),cx)))
+                    .when(!compact, |p|p.child(spacer()).child(dim(concat!("Gambit   ·   ",env!("CARGO_PKG_VERSION"),"   ·   Stockfish 19"),cx)))
             }
             _ => (),
         }

@@ -21,7 +21,13 @@
 
 ## Strength and endings
 
-The bot uses the same Stockfish 19 engine at every level. Beginner, Casual and Advanced allow progressively fewer weak moves. Master takes the first line and gets 740 ms instead of 320 ms. Puzzles use 120 ms. Two CPU threads, 64 MiB of hash and three candidate lines keep analysis lightweight. The app estimates a training range from unassisted decisions. Hints, retries and forced moves are excluded.
+Choose **New game → By Elo** or click the current level beside Stockfish. Single arrows move one step, double arrows move five. From 1320 to 3190, the opponent uses Stockfish’s native Elo setting. Lower presets (400–1200) simulate errors and are marked ≈. Actual playing strength depends on hardware and search time. The coach always evaluates independently.
+
+Under **Settings → Engine**, choose 1–16 threads (up to your available processors), 16–512 MiB of hash memory, a time budget (150–5000 ms) and a depth cap (6–30 plies). The first limit reached ends each search. In native Elo mode the computer runs an additional search for its reply. Apply saves the settings and restarts analysis of the current unfinished game. For defaults, choose Reset then Apply.
+
+**Settings → Updates** checks the latest stable GitHub release on startup unless disabled. Select Download and then Open installer. Close Gambit to complete installation. The app verifies the size and SHA-256 reported by GitHub. On Linux, xdg-open uses your default package handler. Updates are stored under the updates subfolder of your data directory.
+
+The bot uses the same Stockfish 19 engine at every level. Beginner, Casual and Advanced allow progressively fewer weak moves. By default, Master takes the first line and gets 740 ms instead of 320 ms. Puzzles use 120 ms. Two CPU threads, 64 MiB of hash and three candidate lines keep analysis lightweight. The app estimates a training range from unassisted decisions. Hints, retries and forced moves are excluded.
 
 **½ Draw** opens a proposal. A half-move is a turn by either side. A pawn move or capture resets the 100-half-move counter. The app ends games automatically on stalemate, insufficient material, threefold repetition and the 50-move limit. A drawn tablebase position still requires accurate play. Syzygy covers three or four pieces including kings without castling rights. Outside the tables, the bot looks for at least 40 half-moves, six scores within ±0.25 and eight half-moves without a pawn move or capture.
 

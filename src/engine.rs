@@ -104,7 +104,53 @@ pub fn path() -> PathBuf {
     }
     beside
 }
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Settings {
+    pub threads: usize,
+    pub hash: usize,
+    pub time: u32,
+    pub depth: u32,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            threads: 2.min(Self::cpus()),
+            hash: 64,
+            time: 0,
+            depth: 0,
+        }
+    }
+}
+impl Settings {
+    pub fn cpus() -> usize {
+        std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(16)
+    }
+    pub fn checked(mut self) -> Self {
+        self.threads = self.threads.clamp(1, Self::cpus());
+        self.hash = self.hash.clamp(16, 512);
+        if self.time != 0 {
+            self.time = self.time.clamp(150, 5000);
+        }
+        if self.depth != 0 {
+            self.depth = self.depth.clamp(6, 30);
+        }
+        self
+    }
+    pub fn millis(self, master: bool) -> u32 {
+        if self.time != 0 {
+            self.time
+        } else if master {
+            740
+        } else {
+            320
+        }
+    }
+}
 struct Engine {
+    config: Settings,
     child: Child,
     input: ChildStdin,
     output: mpsc::Receiver<String>,
@@ -117,7 +163,7 @@ impl Drop for Engine {
     }
 }
 impl Engine {
-    fn start() -> Result<Self> {
+    fn start(config: Settings) -> Result<Self> {
         let mut cmd = Command::new(path());
         #[cfg(windows)]
         {
@@ -144,6 +190,7 @@ impl Engine {
             }
         });
         let mut this = Self {
+            config,
             child,
             input,
             output,
@@ -160,7 +207,8 @@ impl Engine {
         }
         writeln!(
             this.input,
-            "setoption name Threads value 2\nsetoption name Hash value 64\nsetoption name MultiPV value 3\nisready"
+            "setoption name Threads value {}\nsetoption name Hash value {}\nsetoption name MultiPV value 3\nisready",
+            config.threads, config.hash
         )?;
         while this.read()? != "readyok" {}
         Ok(this)
@@ -170,8 +218,39 @@ impl Engine {
             .recv_timeout(Duration::from_secs(8))
             .context(tr!("Stockfish не отвечает", "Stockfish is not responding"))
     }
+    fn begin(&mut self, position: &str, ms: u32, elo: Option<u16>) -> Result<()> {
+        writeln!(
+            self.input,
+            "setoption name UCI_LimitStrength value {}",
+            elo.is_some()
+        )?;
+        if let Some(n) = elo {
+            ensure!((1320..=3190).contains(&n), "Invalid UCI Elo");
+            writeln!(self.input, "setoption name UCI_Elo value {n}")?;
+        }
+        let depth = if self.config.depth == 0 {
+            String::new()
+        } else {
+            format!(" depth {}", self.config.depth)
+        };
+        writeln!(self.input, "position {position}\ngo movetime {ms}{depth}")?;
+        Ok(())
+    }
+    // A handicapped bestmove may not be the first PV. Never grade with this search.
+    fn opponent(&mut self, position: &str, ms: u32, elo: u16) -> Result<String> {
+        self.begin(position, ms, Some(elo))?;
+        loop {
+            let line = self.read()?;
+            if let Some(m) = line
+                .strip_prefix("bestmove ")
+                .and_then(|v| v.split_whitespace().next())
+            {
+                return Ok(m.to_owned());
+            }
+        }
+    }
     fn search(&mut self, position: &str, ms: u32) -> Result<Vec<Line>> {
-        writeln!(self.input, "position {position}\ngo movetime {ms}")?;
+        self.begin(position, ms, None)?;
         // Keep the most recent complete iteration, never mix principal variations at different depths.
         let mut lines = Vec::new();
         let mut last = Vec::new();
@@ -216,10 +295,16 @@ pub struct Query {
     pub id: u64,
     pub position: String,
     pub ms: u32,
+    pub config: Settings,
+    pub elo: Option<u16>,
+}
+pub enum Answer {
+    Analysis(Vec<Line>),
+    Move(String),
 }
 pub struct Reply {
     pub id: u64,
-    pub lines: Result<Vec<Line>>,
+    pub lines: Result<Answer>,
 }
 pub fn worker() -> (mpsc::Sender<Query>, async_channel::Receiver<Reply>) {
     let (send, recv) = mpsc::channel::<Query>();
@@ -231,10 +316,16 @@ pub fn worker() -> (mpsc::Sender<Query>, async_channel::Receiver<Reply>) {
                 q = next
             }
             let lines = (|| {
-                if engine.is_none() {
-                    engine = Some(Engine::start()?)
+                let config = q.config.checked();
+                if engine.as_ref().is_none_or(|e: &Engine| e.config != config) {
+                    drop(engine.take());
+                    engine = Some(Engine::start(config)?)
                 }
-                engine.as_mut().unwrap().search(&q.position, q.ms)
+                let sf = engine.as_mut().unwrap();
+                match q.elo {
+                    Some(n) => sf.opponent(&q.position, q.ms, n).map(Answer::Move),
+                    None => sf.search(&q.position, q.ms).map(Answer::Analysis),
+                }
             })();
             if lines.is_err() {
                 engine = None
@@ -251,8 +342,39 @@ pub fn worker() -> (mpsc::Sender<Query>, async_channel::Receiver<Reply>) {
 mod tests {
     use super::*;
     #[test]
+    fn safely_bound_resources() {
+        let s = Settings {
+            threads: usize::MAX,
+            hash: usize::MAX,
+            time: u32::MAX,
+            depth: u32::MAX,
+        }
+        .checked();
+        assert_eq!(
+            (s.threads, s.hash, s.time, s.depth),
+            (Settings::cpus(), 512, 5000, 30)
+        );
+        assert_eq!(Settings::default().millis(true), 740);
+    }
+    #[test]
+    fn elo_and_depth_are_separate_from_coaching() {
+        let mut sf = Engine::start(Settings {
+            depth: 8,
+            ..Default::default()
+        })
+        .unwrap();
+        for n in [1320, 1800, 3190] {
+            let m = sf.opponent("startpos", 400, n).unwrap();
+            assert!(legal(&Chess::default(), &m).is_some());
+        }
+        let lines = sf.search("startpos moves f2f3 e7e5 g2g4", 400).unwrap();
+        assert_eq!(lines[0].moves[0], "d8h4");
+        assert!(lines[0].depth <= 8);
+        assert!(sf.opponent("startpos", 200, 1000).is_err());
+    }
+    #[test]
     fn native_stockfish_finds_mate() {
-        let mut sf = Engine::start().unwrap();
+        let mut sf = Engine::start(Settings::default()).unwrap();
         let lines = sf.search("startpos moves f2f3 e7e5 g2g4", 300).unwrap();
         assert_eq!(lines[0].moves[0], "d8h4");
         assert_eq!(lines[0].score, MATE - 1);

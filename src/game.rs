@@ -6,6 +6,14 @@ use shakmaty::{
 use std::path::PathBuf;
 
 pub const AUTO: usize = 4;
+pub const ELO: usize = 5;
+pub const RATINGS: &[u16] = &[
+    400, 600, 800, 1000, 1200, 1320, 1400, 1500, 1600, 1700, 1800, 1900, 2000, 2100, 2200, 2300,
+    2400, 2500, 2600, 2700, 2800, 2900, 3000, 3100, 3190,
+];
+fn default_elo() -> u16 {
+    1500
+}
 pub fn levels() -> [&'static str; 5] {
     [
         tr!("Новичок", "Beginner"),
@@ -123,6 +131,8 @@ pub fn puzzles() -> [(&'static str, &'static str); 10] {
 pub struct Record {
     pub black: bool,
     pub level: usize,
+    #[serde(default = "default_elo")]
+    pub elo: u16,
     pub two: bool,
     pub moves: Vec<String>,
     pub lines: Vec<Vec<Line>>,
@@ -137,6 +147,25 @@ pub struct Record {
     pub initial_level: usize,
 }
 impl Record {
+    pub fn rating(&self) -> u16 {
+        if RATINGS.contains(&self.elo) {
+            self.elo
+        } else {
+            default_elo()
+        }
+    }
+    pub fn level_name(&self) -> String {
+        if self.level == ELO {
+            let n = self.rating();
+            format!(
+                "{}{n} {}",
+                if n < 1320 { "≈" } else { "" },
+                tr!("Эло", "Elo")
+            )
+        } else {
+            levels()[self.level.min(AUTO)].to_owned()
+        }
+    }
     pub fn player(&self) -> Color {
         if self.black {
             Color::Black
@@ -148,11 +177,7 @@ impl Record {
         if self.two {
             tr!("Два игрока", "Two players").into()
         } else {
-            format!(
-                "{} · {}",
-                side(self.player()),
-                levels()[self.level.min(AUTO)]
-            )
+            format!("{} · {}", side(self.player()), self.level_name())
         }
     }
 }
@@ -168,6 +193,8 @@ pub struct Library {
     pub solved: Vec<usize>,
     pub random_side: bool,
     pub english: bool,
+    pub engine: crate::engine::Settings,
+    pub disable_updates: bool,
 }
 impl Library {
     pub fn path() -> PathBuf {
@@ -250,7 +277,8 @@ pub struct Game {
 }
 impl Game {
     pub fn load(mut record: Record) -> Self {
-        record.level = record.level.min(AUTO);
+        record.level = record.level.min(ELO);
+        record.elo = record.rating();
         record.initial_level = record.initial_level.min(3);
         record.measured_from = record.measured_from.min(record.moves.len());
         let moves = std::mem::take(&mut record.moves);
@@ -392,7 +420,14 @@ impl Game {
         if level == 3 || (best.score == MATE - 1 && level > 0) {
             return best.first(&f.pos);
         }
-        if fastrand::f32() < [0.50, 0.22, 0.045][level] {
+        let (chance, margin) = if self.settings.level == ELO {
+            // Local training presets below Stockfish's native minimum.
+            let fraction = (self.settings.rating().saturating_sub(400) as f32 / 920.).min(1.);
+            (0.72 - 0.60 * fraction, (650. - 550. * fraction) as i32)
+        } else {
+            ([0.50, 0.22, 0.045][level], [450, 160, 50][level])
+        };
+        if fastrand::f32() < chance {
             let options = f.pos.legal_moves();
             let captures = options
                 .iter()
@@ -407,7 +442,7 @@ impl Game {
         let choices = f
             .lines
             .iter()
-            .filter(|l| best.score - l.score <= [450, 160, 50][level])
+            .filter(|l| best.score - l.score <= margin)
             .collect::<Vec<_>>();
         choices[fastrand::usize(..choices.len())].first(&f.pos)
     }
@@ -819,6 +854,20 @@ mod tests {
             p.legal_moves().iter().filter(|m| m.is_promotion()).count(),
             4
         );
+    }
+    #[test]
+    fn old_settings_and_elo_roundtrip() {
+        let mut data: Library = serde_json::from_str("{}").unwrap();
+        assert_eq!(data.current.rating(), 1500);
+        assert!(!data.disable_updates);
+        data.current.level = ELO;
+        data.current.elo = 800;
+        data.engine.depth = 12;
+        data.disable_updates = true;
+        let saved: Library = serde_json::from_slice(&serde_json::to_vec(&data).unwrap()).unwrap();
+        assert_eq!(saved.engine.depth, 12);
+        assert!(saved.disable_updates);
+        assert_eq!(Game::load(saved.current).settings.rating(), 800);
     }
     #[test]
     fn puzzles_have_mates() {

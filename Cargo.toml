@@ -1,10 +1,13 @@
 [package]
 name = "gambit"
 edition = "2024"
-version = "0.3.0"
+version = "0.4.0"
 license = "GPL-3.0-or-later"
 
 [dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+sha2 = "0.11"
+semver = "1"
 gpui-kit = "=1.0.0"
 shakmaty = "0.31"
 shakmaty-syzygy = "0.29"

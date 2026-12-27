@@ -80,7 +80,9 @@ impl Game {
         out
     }
     pub fn strength(&self) -> usize {
-        if self.settings.level == AUTO {
+        if self.settings.level == crate::game::ELO {
+            0
+        } else if self.settings.level == AUTO {
             self.performance().adapt(self.settings.initial_level)
         } else {
             self.settings.level

@@ -3,7 +3,7 @@
 [![Desktop builds](https://github.com/M1NATON/Gambit/actions/workflows/build.yml/badge.svg)](https://github.com/M1NATON/Gambit/actions/workflows/build.yml)
 [![GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 
-**Learn chess offline.** Play against Stockfish 19, ask for a hint and step through a better continuation after a mistake. Everything runs on your desktop, including the coach. No subscription, account or cloud service.
+**Learn chess offline.** Play against Stockfish 19, ask for a hint and step through a better continuation after a mistake. Everything runs on your desktop, including the coach. No subscription or account. The optional update check contacts GitHub on startup.
 
 [Download](https://github.com/M1NATON/Gambit/releases/latest) · [Getting started](docs/guide.en.md) · [Руководство на русском](docs/guide.ru.md)
 
@@ -23,13 +23,19 @@ Choose **English** or **Русский** on the welcome screen or in Settings. E
 
 ## Practice
 
-- **Play** against four strengths, choose adaptive play or share the board locally.
+- **Play** at a target Elo, use four presets, choose adaptive play or share the board locally.
 - **Ask for a hint** to get an idea first. Ask again for the move and an arrow.
 - **Compare lines** to see a tactical consequence, then replay from the position.
 - **Review** completed games, revisit mistakes, practice mate in one and export PGN.
 - **Study endgames** with local Syzygy tables, a draw counter and draw offers.
 
 Stockfish evaluates up to three lines over UCI. Rust code turns checks, captures, attacks, development and material changes into coaching messages. Search is time-limited, so suggestions can change. The Elo range is a practice estimate from your unassisted moves.
+
+## Engine and updates
+
+**New game → By Elo** offers Stockfish targets from 1320 to 3190 and approximate training presets from 400 to 1200. The coach runs an independent search without the opponent's strength limit. Timing and hardware affect playing strength.
+
+**Settings → Engine** controls CPU threads, hash memory, search time and depth. **Settings → Updates** checks stable GitHub Releases on startup by default. Download and opening the installer are separate actions. Size and SHA-256 are checked against GitHub release metadata. Turn startup checks off for fully offline play. Versions before 0.4.0 require a manual upgrade.
 
 ## Build from source
 

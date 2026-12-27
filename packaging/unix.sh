@@ -12,8 +12,8 @@ if [[ $(uname) == Darwin ]]; then
 <key>CFBundleName</key><string>Gambit</string>
 <key>CFBundleExecutable</key><string>gambit</string>
 <key>CFBundleIdentifier</key><string>io.github.m1naton.gambit</string>
-<key>CFBundleVersion</key><string>0.3.0</string>
-<key>CFBundleShortVersionString</key><string>0.3.0</string>
+<key>CFBundleVersion</key><string>0.4.0</string>
+<key>CFBundleShortVersionString</key><string>0.4.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>Gambit.icns</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -45,7 +45,7 @@ Categories=Game;BoardGame;
 EOF
     cat > "$root/DEBIAN/control" <<'EOF'
 Package: gambit-chess
-Version: 0.3.0
+Version: 0.4.0
 Section: games
 Priority: optional
 Architecture: amd64
@@ -67,7 +67,7 @@ if [[ $(uname) == Darwin ]]; then
     codesign --force --sign - "$bin/stockfish"
     codesign --force --sign - target/package-mac/Applications/Gambit.app
     codesign --verify --deep --strict target/package-mac/Applications/Gambit.app
-    pkgbuild --root target/package-mac --identifier io.github.m1naton.gambit --version 0.3.0 --install-location / "dist/Gambit-macOS-$(uname -m).pkg"
+    pkgbuild --root target/package-mac --identifier io.github.m1naton.gambit --version 0.4.0 --install-location / "dist/Gambit-macOS-$(uname -m).pkg"
 else
     dpkg-deb --build --root-owner-group "$root" dist/Gambit-Linux-amd64.deb
     dpkg-deb --info dist/*.deb

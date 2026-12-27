@@ -10,6 +10,7 @@ mod pieces;
 mod stats;
 mod theme;
 mod training;
+mod updates;
 mod view;
 
 use game::*;
@@ -47,6 +48,8 @@ enum Panel {
     Difficulty,
     Report,
     Settings,
+    Engine,
+    Updates,
     Guide,
     Profile,
     History,
@@ -90,6 +93,11 @@ enum Action {
     Motion,
     English(bool),
     ApplyLevel,
+    Rating(u16),
+    Configure(engine::Settings),
+    ApplyConfig,
+    AutoCheck,
+    Update(updates::Task),
     Line(usize),
     Branch,
     Summary(bool),
@@ -127,6 +135,8 @@ struct Gambit {
     variation: usize,
     puzzle: Option<usize>,
     wrong: bool,
+    update: updates::State,
+    config: engine::Settings,
     engine: Sender<engine::Query>,
     revision: u64,
     paused: bool,
@@ -140,7 +150,8 @@ struct Gambit {
 impl Gambit {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let first_launch = !Library::path().exists();
-        let library = Library::load();
+        let mut library = Library::load();
+        library.engine = library.engine.checked();
         locale::set(library.english);
         let game = Game::load(library.current.clone());
         let focus = cx.focus_handle().tab_stop(true);
@@ -161,6 +172,8 @@ impl Gambit {
             focus,
             game,
             table: None,
+            update: updates::State::Idle,
+            config: library.engine,
             library,
             pieces: Default::default(),
             people: view::People::load(),
@@ -197,6 +210,9 @@ impl Gambit {
             scroll: ScrollHandle::new(),
         };
         this.refresh(cx);
+        if !this.library.disable_updates {
+            this.run_update(updates::Task::Check, cx);
+        }
         if first_launch {
             this.save();
         }
@@ -255,43 +271,48 @@ impl Gambit {
             return;
         }
         if self.frame().lines.is_empty() {
-            let position = if let Some(n) = self.puzzle {
-                format!("fen {}", puzzles()[n].1)
-            } else if self.index == 0 {
-                "startpos".to_string()
-            } else {
-                format!(
-                    "startpos moves {}",
-                    self.game
-                        .moves()
-                        .take(self.index)
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                )
-            };
-            let ms = if self.puzzle.is_some() {
-                120
-            } else if self.game.strength() == 3 {
-                740
-            } else {
-                320
-            };
-            self.busy = true;
-            if self
-                .engine
-                .send(engine::Query {
-                    id: self.revision,
-                    position,
-                    ms,
-                })
-                .is_err()
-            {
-                self.busy = false;
-                self.error =
-                    Some(tr!("Не удалось запустить анализ.", "Could not start analysis.").into())
-            }
+            self.request_search(None);
         } else {
             self.reply_later(cx)
+        }
+    }
+    fn request_search(&mut self, elo: Option<u16>) {
+        let position = if let Some(n) = self.puzzle {
+            format!("fen {}", puzzles()[n].1)
+        } else if self.index == 0 {
+            "startpos".to_string()
+        } else {
+            format!(
+                "startpos moves {}",
+                self.game
+                    .moves()
+                    .take(self.index)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
+        };
+        let mut config = self.library.engine;
+        let ms = if self.puzzle.is_some() {
+            config.depth = 0;
+            120
+        } else {
+            config.millis(self.game.strength() == 3)
+        };
+        self.busy = true;
+        if self
+            .engine
+            .send(engine::Query {
+                id: self.revision,
+                position,
+                ms,
+                config,
+                elo,
+            })
+            .is_err()
+        {
+            self.busy = false;
+            self.error =
+                Some(tr!("Не удалось запустить анализ.", "Could not start analysis.").into())
         }
     }
     fn receive(&mut self, reply: engine::Reply, cx: &mut Context<Self>) {
@@ -300,7 +321,17 @@ impl Gambit {
         }
         self.busy = false;
         match reply.lines {
-            Ok(lines) => {
+            Ok(engine::Answer::Move(uci)) => {
+                if self.live() && !self.finished() && self.game.bot() {
+                    if let Some(m) = engine::legal(&self.frame().pos, &uci) {
+                        self.play(m, cx);
+                    } else {
+                        self.error =
+                            Some(tr!("Недопустимый ход движка", "Invalid engine move").into());
+                    }
+                }
+            }
+            Ok(engine::Answer::Analysis(lines)) => {
                 self.game.frames[self.index].lines = lines;
                 if self.puzzle.is_none() && self.game.len() > 0 {
                     self.save()
@@ -327,13 +358,12 @@ impl Gambit {
                 .timer(std::time::Duration::from_millis(560))
                 .await;
             let _ = weak.update(cx, |this, cx| {
-                if this.revision == rev
-                    && this.live()
-                    && !this.finished()
-                    && this.game.bot()
-                    && let Some(m) = this.game.choose()
-                {
-                    this.play(m, cx);
+                if this.revision == rev && this.live() && !this.finished() && this.game.bot() {
+                    if this.game.settings.level == ELO && this.game.settings.rating() >= 1320 {
+                        this.request_search(Some(this.game.settings.rating()));
+                    } else if let Some(m) = this.game.choose() {
+                        this.play(m, cx);
+                    }
                     cx.notify()
                 }
             });
@@ -438,6 +468,9 @@ impl Gambit {
                     which
                 };
                 self.clear();
+                if self.panel == Panel::Engine {
+                    self.config = self.library.engine;
+                }
                 if self.panel == Panel::Stats {
                     self.filter = 0;
                     self.stats = stats::Summary::collect(&self.library);
@@ -450,6 +483,7 @@ impl Gambit {
                         } else {
                             1
                         },
+                        elo: self.library.current.rating(),
                         level: self.library.current.level,
                         black: self.library.current.black,
                         two: self.library.current.two,
@@ -458,6 +492,7 @@ impl Gambit {
                 }
             }
             Action::ApplyLevel => {
+                self.game.settings.elo = self.draft.rating();
                 self.game.settings.level = self.draft.level;
                 if self.draft.level == AUTO
                     && self.game.settings.level != self.library.current.level
@@ -466,7 +501,27 @@ impl Gambit {
                 }
                 self.panel = Panel::Play;
                 self.save();
+                if self.game.bot() && self.live() && !self.finished() {
+                    self.refresh(cx);
+                }
             }
+            Action::Rating(n) => self.draft.elo = n,
+            Action::Configure(value) => self.config = value.checked(),
+            Action::ApplyConfig => {
+                self.library.engine = self.config;
+                self.panel = Panel::Play;
+                self.clear();
+                if !self.finished() && self.puzzle.is_none() {
+                    self.game.frames[self.index].lines.clear();
+                    self.refresh(cx);
+                }
+                self.save();
+            }
+            Action::AutoCheck => {
+                self.library.disable_updates = !self.library.disable_updates;
+                self.save();
+            }
+            Action::Update(task) => self.run_update(task, cx),
             Action::English(value) => {
                 self.library.english = value;
                 locale::set(value);
