@@ -83,31 +83,58 @@ pub fn probe(pos: &Chess) -> Option<Probe> {
 impl Probe {
     pub fn label(&self) -> String {
         match self.result {
-            Verdict::Draw => "Ничья при точной игре".into(),
-            Verdict::Winner(c) => format!("{} выигрывают", side(c)),
-            Verdict::Unclear => "На границе 50 ходов".into(),
+            Verdict::Draw => tr!("Ничья при точной игре", "Draw with best play").into(),
+            Verdict::Winner(c) => tr_format!("{} выигрывают", "{} wins", side(c)),
+            Verdict::Unclear => tr!("На границе 50 ходов", "50-move limit near").into(),
         }
     }
     pub fn advice(&self, pos: &Chess, show: bool) -> String {
         let board = pos.board();
         let us = pos.turn();
         let goal = match self.result {
-            Verdict::Draw if self.holds == 1 => "Только один ход сохраняет ничью.",
-            Verdict::Draw => "Можно удержать ничью.",
-            Verdict::Winner(c) if c == us => "При точной игре вы выигрываете.",
-            Verdict::Winner(_) => "Соперник может выиграть при точной игре.",
-            Verdict::Unclear => "Исход зависит от правила 50 ходов.",
+            Verdict::Draw if self.holds == 1 => tr!(
+                "Только один ход сохраняет ничью.",
+                "Only one move holds the draw."
+            ),
+            Verdict::Draw => tr!("Можно удержать ничью.", "You can hold the draw."),
+            Verdict::Winner(c) if c == us => tr!(
+                "При точной игре вы выигрываете.",
+                "You can win with accurate play."
+            ),
+            Verdict::Winner(_) => tr!(
+                "Соперник может выиграть при точной игре.",
+                "Your opponent can win with accurate play."
+            ),
+            Verdict::Unclear => tr!(
+                "Исход зависит от правила 50 ходов.",
+                "The result depends on the 50-move rule."
+            ),
         };
         let detail = if (board.knights() & board.by_color(us)).any() && board.rooks().any() {
-            "Держите коня рядом с королём. Проверьте шахи ладьёй, после которых конь останется без защиты."
+            tr!(
+                "Держите коня рядом с королём. Проверьте шахи ладьёй, после которых конь останется без защиты.",
+                "Keep your knight close to your king. Watch for rook checks that could leave your knight undefended."
+            )
         } else if (board.rooks() & board.by_color(us)).any() && board.knights().any() {
-            "Отрезайте короля ладьёй и ищите возможность отделить его от коня. Следите за вилками."
+            tr!(
+                "Отрезайте короля ладьёй и ищите возможность отделить его от коня. Следите за вилками.",
+                "Cut off the king with your rook and try to separate it from the knight. Watch out for forks."
+            )
         } else if board.pawns().any() {
-            "Сравните, сколько ходов нужно пешке до превращения и успевает ли король её остановить."
+            tr!(
+                "Сравните, сколько ходов нужно пешке до превращения и успевает ли король её остановить.",
+                "Count the moves to promotion. Can the king catch the pawn?"
+            )
         } else if (board.queens() | board.rooks()).any() && self.result == Verdict::Winner(us) {
-            "Ограничьте короля соперника и подведите своего. Следите, чтобы не получился пат."
+            tr!(
+                "Ограничьте короля соперника и подведите своего. Следите, чтобы не получился пат.",
+                "Restrict the enemy king and bring yours closer. Watch out for stalemate."
+            )
         } else {
-            "Проверяйте шахи и свободные поля для короля."
+            tr!(
+                "Проверяйте шахи и свободные поля для короля.",
+                "Look for checks and count the king’s escape squares."
+            )
         };
         if show && let Some(m) = self.best {
             let mut after = pos.clone();
@@ -117,8 +144,9 @@ impl Probe {
                 && (after.board().attacks_from(dest(m)) & board.knights() & board.by_color(us))
                     .any()
             {
-                return format!(
+                return tr_format!(
                     "{goal} С {} король защищает коня. Ладья не сможет забрать его без размена.",
+                    "{goal} From {} your king guards the knight. The rook cannot take it without being captured.",
                     dest(m)
                 );
             }
@@ -191,7 +219,10 @@ mod agreement_tests {
         assert!(!g.accepts_draw(None));
         g.settings.agreed_draw = true;
         let mut loaded = Game::load(g.record());
-        assert_eq!(loaded.result().as_deref(), Some("Ничья по соглашению"));
+        assert_eq!(
+            loaded.result().as_deref(),
+            Some(tr!("Ничья по соглашению", "Draw by agreement"))
+        );
         assert!(loaded.pgn().ends_with("1/2-1/2"));
         loaded.rewind(0);
         assert!(loaded.result().is_none());

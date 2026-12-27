@@ -34,5 +34,8 @@ with tempfile.TemporaryDirectory() as tmp:
     exe, = [p for p in root.glob("stockfish-*") if p.is_file()]
     shutil.copyfile(exe, out / binary)
     (out / binary).chmod(0o755)
+    for folder in ("src", "scripts"):
+        if (root / folder).exists():
+            shutil.copytree(root / folder, out / folder, dirs_exist_ok=True)
     for file in ("AUTHORS", "Copying.txt"):
         shutil.copyfile(root / file, out / file)

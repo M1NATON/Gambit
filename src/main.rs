@@ -1,4 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+#[macro_use]
+mod locale;
 mod endgame;
 mod engine;
 mod game;
@@ -45,6 +47,7 @@ enum Panel {
     Difficulty,
     Report,
     Settings,
+    Guide,
     Profile,
     History,
     Stats,
@@ -85,6 +88,7 @@ enum Action {
     Alternative(usize),
     Step(usize),
     Motion,
+    English(bool),
     ApplyLevel,
     Line(usize),
     Branch,
@@ -135,11 +139,13 @@ struct Gambit {
 
 impl Gambit {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let first_launch = !Library::path().exists();
         let library = Library::load();
+        locale::set(library.english);
         let game = Game::load(library.current.clone());
         let focus = cx.focus_handle().tab_stop(true);
         window.focus(&focus, cx);
-        window.set_window_title("Гамбит — шахматы с тренером");
+        window.set_window_title(tr!("Гамбит — шахматы с тренером", "Gambit — Chess Coach"));
         let (engine, rx) = engine::worker();
         cx.spawn(async move |weak, cx| {
             while let Ok(reply) = rx.recv().await {
@@ -159,7 +165,11 @@ impl Gambit {
             pieces: Default::default(),
             people: view::People::load(),
             book_open: false,
-            panel: Panel::Play,
+            panel: if first_launch {
+                Panel::Guide
+            } else {
+                Panel::Play
+            },
             draft: Record::default(),
             random_side: false,
             stats: Default::default(),
@@ -187,6 +197,9 @@ impl Gambit {
             scroll: ScrollHandle::new(),
         };
         this.refresh(cx);
+        if first_launch {
+            this.save();
+        }
         if this.finished() {
             this.panel = Panel::Report;
         }
@@ -243,7 +256,7 @@ impl Gambit {
         }
         if self.frame().lines.is_empty() {
             let position = if let Some(n) = self.puzzle {
-                format!("fen {}", PUZZLES[n].1)
+                format!("fen {}", puzzles()[n].1)
             } else if self.index == 0 {
                 "startpos".to_string()
             } else {
@@ -274,7 +287,8 @@ impl Gambit {
                 .is_err()
             {
                 self.busy = false;
-                self.error = Some("Не удалось запустить анализ.".into())
+                self.error =
+                    Some(tr!("Не удалось запустить анализ.", "Could not start analysis.").into())
             }
         } else {
             self.reply_later(cx)
@@ -453,6 +467,15 @@ impl Gambit {
                 self.panel = Panel::Play;
                 self.save();
             }
+            Action::English(value) => {
+                self.library.english = value;
+                locale::set(value);
+                self.people = view::People::load();
+                if self.puzzle.is_none() && self.game.last().ending.is_some() {
+                    self.game = Game::load(self.game.record());
+                }
+                self.save();
+            }
             Action::Motion => {
                 self.library.motion_off = !self.library.motion_off;
                 self.flight = None;
@@ -488,11 +511,11 @@ impl Gambit {
             }
             Action::RandomPuzzle => {
                 let n = fastrand::choice(
-                    (0..PUZZLES.len())
+                    (0..puzzles().len())
                         .filter(|n| !self.library.solved.contains(n))
                         .collect::<Vec<_>>(),
                 )
-                .unwrap_or_else(|| fastrand::usize(..PUZZLES.len()));
+                .unwrap_or_else(|| fastrand::usize(..puzzles().len()));
                 self.command(Action::Puzzle(n), cx);
             }
             Action::Resume(n) => {
@@ -502,9 +525,9 @@ impl Gambit {
                 self.save()
             }
             Action::Puzzle(n) => {
-                let n = n % PUZZLES.len();
+                let n = n % puzzles().len();
                 self.puzzle = Some(n);
-                let pos = fen(PUZZLES[n].1);
+                let pos = fen(puzzles()[n].1);
                 self.flipped = pos.turn().is_black();
                 self.game = Game {
                     settings: Record {

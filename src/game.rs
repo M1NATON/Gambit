@@ -6,24 +6,34 @@ use shakmaty::{
 use std::path::PathBuf;
 
 pub const AUTO: usize = 4;
-pub const LEVELS: [&str; 5] = ["Новичок", "Любитель", "Опытный", "Мастер", "Адаптивный"];
+pub fn levels() -> [&'static str; 5] {
+    [
+        tr!("Новичок", "Beginner"),
+        tr!("Любитель", "Casual"),
+        tr!("Опытный", "Advanced"),
+        tr!("Мастер", "Master"),
+        tr!("Адаптивный", "Adaptive"),
+    ]
+}
 fn legacy_start() -> usize {
     usize::MAX
 }
-pub const GRADES: [&str; 6] = [
-    "Лучший ход",
-    "Отличный ход",
-    "Хороший ход",
-    "Неточность",
-    "Ошибка",
-    "Зевок",
-];
+pub fn grades() -> [&'static str; 6] {
+    [
+        tr!("Лучший ход", "Best move"),
+        tr!("Отличный ход", "Excellent"),
+        tr!("Хороший ход", "Good move"),
+        tr!("Неточность", "Inaccuracy"),
+        tr!("Ошибка", "Mistake"),
+        tr!("Зевок", "Blunder"),
+    ]
+}
 pub const MARKS: [&str; 6] = ["★", "!", "✓", "?!", "?", "??"];
 pub fn side(c: Color) -> &'static str {
     if c.is_white() {
-        "Белые"
+        tr!("Белые", "White")
     } else {
-        "Чёрные"
+        tr!("Чёрные", "Black")
     }
 }
 pub fn dest(m: Move) -> Square {
@@ -31,22 +41,22 @@ pub fn dest(m: Move) -> Square {
 }
 pub fn piece(r: Role) -> &'static str {
     match r {
-        Role::King => "Король",
-        Role::Queen => "Ферзь",
-        Role::Bishop => "Слон",
-        Role::Knight => "Конь",
-        Role::Rook => "Ладья",
-        Role::Pawn => "Пешка",
+        Role::King => tr!("Король", "King"),
+        Role::Queen => tr!("Ферзь", "Queen"),
+        Role::Bishop => tr!("Слон", "Bishop"),
+        Role::Knight => tr!("Конь", "Knight"),
+        Role::Rook => tr!("Ладья", "Rook"),
+        Role::Pawn => tr!("Пешка", "Pawn"),
     }
 }
 pub fn object(r: Role) -> &'static str {
     match r {
-        Role::King => "короля",
-        Role::Queen => "ферзя",
-        Role::Bishop => "слона",
-        Role::Knight => "коня",
-        Role::Rook => "ладью",
-        Role::Pawn => "пешку",
+        Role::King => tr!("короля", "the king"),
+        Role::Queen => tr!("ферзя", "the queen"),
+        Role::Bishop => tr!("слона", "the bishop"),
+        Role::Knight => tr!("коня", "the knight"),
+        Role::Rook => tr!("ладью", "the rook"),
+        Role::Pawn => tr!("пешку", "the pawn"),
     }
 }
 pub fn value(r: Role) -> i32 {
@@ -64,27 +74,50 @@ pub fn fen(s: &str) -> Chess {
         .into_position(CastlingMode::Standard)
         .unwrap()
 }
-pub const PUZZLES: [(&str, &str); 10] = [
-    (
-        "Последняя горизонталь",
-        "6k1/5ppp/8/8/8/8/8/4R1K1 w - - 0 1",
-    ),
-    ("Под защитой короля", "7k/8/5K2/8/8/8/8/6Q1 w - - 0 1"),
-    (
-        "Открытая диагональ",
-        "rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2",
-    ),
-    ("Две ладьи", "k7/7R/3R4/8/8/8/8/6K1 w - - 0 1"),
-    ("Спёртый мат", "6rk/6pp/8/4N3/8/8/8/6K1 w - - 0 1"),
-    ("На краю доски", "7k/8/6K1/8/8/8/8/R7 w - - 0 1"),
-    ("Чёрные атакуют", "4r1k1/8/8/8/8/8/5PPP/6K1 b - - 0 1"),
-    (
-        "Мат в дебюте",
-        "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
-    ),
-    ("Превращение", "6k1/3P1ppp/8/8/8/8/8/K7 w - - 0 1"),
-    ("Конь и ладья", "7k/6p1/5N2/8/8/8/8/R5K1 w - - 0 1"),
-];
+pub fn puzzles() -> [(&'static str, &'static str); 10] {
+    [
+        (
+            tr!("Последняя горизонталь", "Back rank"),
+            "6k1/5ppp/8/8/8/8/8/4R1K1 w - - 0 1",
+        ),
+        (
+            tr!("Под защитой короля", "Guarded by the king"),
+            "7k/8/5K2/8/8/8/8/6Q1 w - - 0 1",
+        ),
+        (
+            tr!("Открытая диагональ", "Open diagonal"),
+            "rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2",
+        ),
+        (
+            tr!("Две ладьи", "Two rooks"),
+            "k7/7R/3R4/8/8/8/8/6K1 w - - 0 1",
+        ),
+        (
+            tr!("Спёртый мат", "Smothered mate"),
+            "6rk/6pp/8/4N3/8/8/8/6K1 w - - 0 1",
+        ),
+        (
+            tr!("На краю доски", "On the edge"),
+            "7k/8/6K1/8/8/8/8/R7 w - - 0 1",
+        ),
+        (
+            tr!("Чёрные атакуют", "Black attacks"),
+            "4r1k1/8/8/8/8/8/5PPP/6K1 b - - 0 1",
+        ),
+        (
+            tr!("Мат в дебюте", "An early mate"),
+            "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+        ),
+        (
+            tr!("Превращение", "Promotion"),
+            "6k1/3P1ppp/8/8/8/8/8/K7 w - - 0 1",
+        ),
+        (
+            tr!("Конь и ладья", "Knight and rook"),
+            "7k/6p1/5N2/8/8/8/8/R5K1 w - - 0 1",
+        ),
+    ]
+}
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub struct Record {
@@ -113,9 +146,13 @@ impl Record {
     }
     pub fn label(&self) -> String {
         if self.two {
-            "Два игрока".into()
+            tr!("Два игрока", "Two players").into()
         } else {
-            format!("{} · {}", side(self.player()), LEVELS[self.level.min(AUTO)])
+            format!(
+                "{} · {}",
+                side(self.player()),
+                levels()[self.level.min(AUTO)]
+            )
         }
     }
 }
@@ -130,6 +167,7 @@ pub struct Library {
     pub hide_dots: bool,
     pub solved: Vec<usize>,
     pub random_side: bool,
+    pub english: bool,
 }
 impl Library {
     pub fn path() -> PathBuf {
@@ -267,10 +305,11 @@ impl Game {
     }
     pub fn result(&self) -> Option<String> {
         if self.settings.agreed_draw {
-            Some("Ничья по соглашению".into())
+            Some(tr!("Ничья по соглашению", "Draw by agreement").into())
         } else if self.settings.resigned {
-            Some(format!(
+            Some(tr_format!(
                 "{} выиграли. Сдача партии",
+                "{} wins by resignation",
                 side(!self.last().pos.turn())
             ))
         } else {
@@ -281,13 +320,23 @@ impl Game {
         let mut pos = self.last().pos.clone();
         let san = SanPlus::from_move_and_play_unchecked(&mut pos, m).to_string();
         let ending = if pos.is_checkmate() {
-            Some(format!("Мат. {} выиграли", side(!pos.turn())))
+            Some(tr_format!(
+                "Мат. {} выиграли",
+                "Checkmate. {} wins",
+                side(!pos.turn())
+            ))
         } else if pos.is_stalemate() {
-            Some("Ничья — пат".into())
+            Some(tr!("Ничья — пат", "Draw by stalemate").into())
         } else if pos.is_insufficient_material() {
-            Some("Ничья — недостаточно материала".into())
+            Some(
+                tr!(
+                    "Ничья — недостаточно материала",
+                    "Draw by insufficient material"
+                )
+                .into(),
+            )
         } else if pos.halfmoves() >= 100 {
-            Some("Ничья — правило 50 ходов".into())
+            Some(tr!("Ничья — правило 50 ходов", "Draw by the 50-move rule").into())
         } else if self
             .frames
             .iter()
@@ -297,7 +346,7 @@ impl Game {
             .count()
             >= 2
         {
-            Some("Ничья — повторение позиции".into())
+            Some(tr!("Ничья — повторение позиции", "Draw by repetition").into())
         } else {
             None
         };
@@ -398,7 +447,11 @@ pub fn explain(pos: &Chess, m: Move, hint: bool) -> String {
     let from = m.from().unwrap();
     let to = dest(m);
     let us = pos.turn();
-    let name = piece(m.role());
+    let name = if crate::locale::english() {
+        piece(m.role()).to_ascii_lowercase()
+    } else {
+        piece(m.role()).to_owned()
+    };
     let board = next.board();
     let reach = board.attacks_from(to);
     let targets = (reach & board.by_color(!us))
@@ -412,45 +465,67 @@ pub fn explain(pos: &Chess, m: Move, hint: bool) -> String {
         .filter(|s| reach.contains(*s))
         .map(|s| s.to_string())
         .collect::<Vec<_>>()
-        .join(" и ");
+        .join(tr!(" и ", " and "));
     let answer = |idea: &str, why: String| if hint { idea.to_string() } else { why };
     if next.is_checkmate() {
         return answer(
-            "Есть мат в один ход. Какие поля рядом с королём уже перекрыты?",
-            format!(
-                "Мат! После хода на {to} король не может отойти, закрыться или взять атакующую фигуру."
+            tr!(
+                "Есть мат в один ход. Какие поля рядом с королём уже перекрыты?",
+                "There is a mate in one. Which squares around the king are already covered?"
+            ),
+            tr_format!(
+                "Мат! После хода на {to} король не может отойти, закрыться или взять атакующую фигуру.",
+                "Checkmate! After the move to {to}, the king cannot escape, block or capture the attacker."
             ),
         );
     }
     if m.is_castle() {
         return answer(
-            "Как укрыть короля и одновременно включить в игру ладью?",
-            "Рокировка уводит короля из центра и приближает ладью к центральным линиям.".into(),
+            tr!("Как укрыть короля и одновременно включить в игру ладью?", "How can you shelter the king and activate a rook at the same time?"),
+            tr!("Рокировка уводит короля из центра и приближает ладью к центральным линиям.", "Castling takes the king away from the center and brings a rook closer to the central files.").into(),
         );
     }
     if let Some(r) = m.promotion() {
         return answer(
-            "Проведите пешку на последнюю горизонталь. Какую фигуру выбрать?",
-            format!(
+            tr!(
+                "Проведите пешку на последнюю горизонталь. Какую фигуру выбрать?",
+                "Push your pawn to the last rank. What should it become?"
+            ),
+            tr_format!(
                 "Превращение на {to} даёт вам новую фигуру — {}.",
+                "Promotion on {to} gives you a new piece — {}.",
                 piece(r).to_lowercase()
             ),
         );
     }
     if pos.is_check() {
         return answer(
-            "Сначала выйдите из-под шаха. Можно взять атакующую фигуру, закрыться или отойти.",
-            format!(
-                "{name} с {from} снимает шах. Теперь проверьте, остались ли у соперника другие угрозы."
+            tr!(
+                "Сначала выйдите из-под шаха. Можно взять атакующую фигуру, закрыться или отойти.",
+                "Get out of check first. Capture the attacker, block the check or move the king."
+            ),
+            tr_format!(
+                "{name} с {from} снимает шах. Теперь проверьте, остались ли у соперника другие угрозы.",
+                "The {name} from {from} resolves the check. Look for any remaining threats."
             ),
         );
     }
     if targets.len() >= 2 {
-        let describe = |sq| format!("{} на {sq}", object(board.role_at(sq).unwrap()));
+        let describe = |sq| {
+            tr_format!(
+                "{} на {sq}",
+                "{} on {sq}",
+                object(board.role_at(sq).unwrap())
+            )
+        };
         return answer(
-            "Найдите двойное нападение. Какая фигура может атаковать сразу две цели?",
-            format!(
+            tr!(
+                "Найдите двойное нападение. Какая фигура может атаковать сразу две цели?",
+                "Look for a double attack. Which piece can attack two targets at once?"
+            ),
+            tr_format!(
                 "Вилка! {name} на {to} атакует {} и {}.",
+                "Fork! The {name} on {to} attacks {} and {}.",
                 describe(targets[0]),
                 describe(targets[1])
             ),
@@ -458,21 +533,35 @@ pub fn explain(pos: &Chess, m: Move, hint: bool) -> String {
     }
     if let Some(r) = m.capture() {
         let detail = if next.is_check() {
-            "К тому же это шах."
+            tr!("К тому же это шах.", "It also gives check.")
         } else if !attacked(&next, to, !us) {
-            "Соперник не может сразу взять в ответ."
+            tr!(
+                "Соперник не может сразу взять в ответ.",
+                "Your opponent cannot recapture immediately."
+            )
         } else if value(r) > value(m.role()) {
-            "Вы берёте более ценную фигуру."
+            tr!(
+                "Вы берёте более ценную фигуру.",
+                "You capture a more valuable piece."
+            )
         } else {
-            "Посчитайте материал после ответного взятия."
+            tr!(
+                "Посчитайте материал после ответного взятия.",
+                "Count the material after the recapture."
+            )
         };
         return answer(
-            &format!("Проверьте взятия. Чем можно забрать {}?", object(r)),
-            format!(
+            &tr_format!(
+                "Проверьте взятия. Чем можно забрать {}?",
+                "Look at captures. How can you take {}?",
+                object(r)
+            ),
+            tr_format!(
                 "{name} забирает {}{}. {detail}",
+                "The {name} takes {}{}. {detail}",
                 object(r),
                 if m.is_en_passant() {
-                    " на проходе"
+                    tr!(" на проходе", " en passant")
                 } else {
                     ""
                 }
@@ -481,25 +570,39 @@ pub fn explain(pos: &Chess, m: Move, hint: bool) -> String {
     }
     if next.is_check() {
         return answer(
-            "Рассмотрите все шахи. Какой из них ограничит возможности соперника?",
-            format!(
+            tr!(
+                "Рассмотрите все шахи. Какой из них ограничит возможности соперника?",
+                "Consider all checks. Which one limits your opponent’s options?"
+            ),
+            tr_format!(
                 "Шах вынуждает соперника защищать короля. Число возможных ответов — {}.",
+                "Check forces your opponent to defend the king. Legal replies — {}.",
                 next.legal_moves().len()
             ),
         );
     }
     if attacked(pos, from, !us) && !attacked(&next, to, !us) {
         return answer(
-            &format!("{name} на {from} под ударом. Найдите безопасное поле."),
-            format!("{name} уходит из-под удара. Соперник не контролирует поле {to}."),
+            &tr_format!(
+                "{name} на {from} под ударом. Найдите безопасное поле.",
+                "The {name} on {from} is under attack. Find a safe square."
+            ),
+            tr_format!(
+                "{name} уходит из-под удара. Соперник не контролирует поле {to}.",
+                "The {name} escapes the attack. Your opponent does not control {to}."
+            ),
         );
     }
     if let Some(&sq) = targets.first() {
         let target = object(board.role_at(sq).unwrap());
         return answer(
-            &format!("Как создать угрозу, напав на {target} на {sq}?"),
-            format!(
-                "{name} на {to} нападает на {target} на {sq}. Посмотрите, куда эта фигура может отойти."
+            &tr_format!(
+                "Как создать угрозу, напав на {target} на {sq}?",
+                "How can you threaten {target} on {sq}?"
+            ),
+            tr_format!(
+                "{name} на {to} нападает на {target} на {sq}. Посмотрите, куда эта фигура может отойти.",
+                "The {name} on {to} attacks {target} on {sq}. Where can that piece move?"
             ),
         );
     }
@@ -508,11 +611,15 @@ pub fn explain(pos: &Chess, m: Move, hint: bool) -> String {
             .into_iter()
             .map(|s| s.to_string())
             .collect::<Vec<_>>()
-            .join(" и ");
+            .join(tr!(" и ", " and "));
         return answer(
-            "Попробуйте занять центр одной из пешек на линиях d или e.",
-            format!(
-                "Пешка на {to} занимает центр и контролирует {targets}. Это мешает сопернику разместить там фигуру."
+            tr!(
+                "Попробуйте занять центр одной из пешек на линиях d или e.",
+                "Try taking the center with your d- or e-pawn."
+            ),
+            tr_format!(
+                "Пешка на {to} занимает центр и контролирует {targets}. Это мешает сопернику разместить там фигуру.",
+                "The pawn on {to} occupies the center and controls {targets}, making it harder for enemy pieces to use those squares."
             ),
         );
     }
@@ -521,24 +628,32 @@ pub fn explain(pos: &Chess, m: Move, hint: bool) -> String {
         && pos.fullmoves().get() < 14
     {
         let effect = if center.is_empty() {
-            format!("освобождает поле {from}")
+            tr_format!("освобождает поле {from}", "frees {from}")
         } else {
-            format!("контролирует {center}")
+            tr_format!("контролирует {center}", "controls {center}")
         };
         return answer(
-            &format!(
+            &tr_format!(
                 "Выведите в игру {} с {from}. Найдите для него активное поле.",
+                "Develop {} from {from}. Look for an active square.",
                 object(m.role())
             ),
-            format!("{name} выходит с начальной горизонтали и {effect}."),
+            tr_format!(
+                "{name} выходит с начальной горизонтали и {effect}.",
+                "The {name} leaves the back rank and {effect}."
+            ),
         );
     }
     for sq in reach & board.by_color(us) {
         if attacked(&next, sq, !us) && board.role_at(sq) != Some(Role::King) {
             return answer(
-                &format!("Фигура на {sq} под ударом. Как добавить защитника?"),
-                format!(
+                &tr_format!(
+                    "Фигура на {sq} под ударом. Как добавить защитника?",
+                    "The piece on {sq} is under attack. How can you add a defender?"
+                ),
+                tr_format!(
                     "{name} с {to} защищает {} на {sq}.",
+                    "From {to}, the {name} protects {} on {sq}.",
                     object(board.role_at(sq).unwrap())
                 ),
             );
@@ -546,23 +661,37 @@ pub fn explain(pos: &Chess, m: Move, hint: bool) -> String {
     }
     if !center.is_empty() {
         return answer(
-            "Как усилить контроль над центральными полями?",
-            format!(
-                "{name} с {to} контролирует {center}. Это ограничивает возможности соперника в центре."
+            tr!(
+                "Как усилить контроль над центральными полями?",
+                "How can you improve control of the central squares?"
+            ),
+            tr_format!(
+                "{name} с {to} контролирует {center}. Это ограничивает возможности соперника в центре.",
+                "From {to}, the {name} controls {center}. This limits your opponent’s options in the center."
             ),
         );
     }
     let advice = if attacked(&next, to, !us) {
-        "Поле под ударом. Рассчитайте продолжение после взятия."
+        tr!(
+            "Поле под ударом. Рассчитайте продолжение после взятия.",
+            "This square is under attack. Calculate what happens after a capture."
+        )
     } else {
-        "Соперник не атакует это поле. Проверьте его шахи и взятия."
+        tr!(
+            "Соперник не атакует это поле. Проверьте его шахи и взятия.",
+            "Your opponent does not attack this square. Check for possible checks and captures."
+        )
     };
     answer(
-        &format!(
+        &tr_format!(
             "Обратите внимание на {} на {from}. Сравните возможные ходы этой фигуры.",
+            "Look at {} on {from}. Compare its possible moves.",
             object(m.role())
         ),
-        format!("{name} переходит на {to}. {advice}"),
+        tr_format!(
+            "{name} переходит на {to}. {advice}",
+            "The {name} moves to {to}. {advice}"
+        ),
     )
 }
 pub fn feedback(a: &Frame, b: &Frame, grade: usize) -> String {
@@ -576,16 +705,21 @@ pub fn feedback(a: &Frame, b: &Frame, grade: usize) -> String {
         return explain(&a.pos, played, false);
     }
     let Some(reply) = b.lines.first() else {
-        return "Этот ход приводит к ничьей. Сравните его с лучшим вариантом.".into();
+        return tr!(
+            "Этот ход приводит к ничьей. Сравните его с лучшим вариантом.",
+            "This move leads to a draw. Compare it with the best line."
+        )
+        .into();
     };
     let san = reply.san(&b.pos, 1);
     if reply.score > 29000 && a.lines[0].score >= -29000 {
-        return format!(
-            "Теперь соперник может поставить мат. Первый ход — {san}. Проверьте, как перекрыть угрозу заранее."
+        return tr_format!(
+            "Теперь соперник может поставить мат. Первый ход — {san}. Проверьте, как перекрыть угрозу заранее.",
+            "Your opponent can now force mate, starting with {san}. How could you have prevented this threat?"
         );
     }
     if a.lines[0].score > 29000 {
-        return "Упущен форсированный мат. Сравните свой ход с лучшим и проверьте все ответы на шах.".into();
+        return tr!("Упущен форсированный мат. Сравните свой ход с лучшим и проверьте все ответы на шах.", "You missed a forced mate. Compare your move with the best one and check every reply to check.").into();
     }
     if let Some(m) = reply.first(&b.pos) {
         if let Some(r) = m.capture()
@@ -594,36 +728,54 @@ pub fn feedback(a: &Frame, b: &Frame, grade: usize) -> String {
             let victim = object(r);
             let sq = dest(m);
             if !attacked(&b.pos, sq, a.pos.turn()) {
-                return format!(
-                    "После {san} соперник заберёт {victim} на {sq}. Эту фигуру никто не защищает."
+                return tr_format!(
+                    "После {san} соперник заберёт {victim} на {sq}. Эту фигуру никто не защищает.",
+                    "After {san}, your opponent takes {victim} on {sq}. No piece defends it."
                 );
             }
             if value(r) > value(m.role()) {
-                return format!(
-                    "{san} выигрывает материал при размене. За {victim} на {sq} соперник отдаёт менее ценную фигуру."
+                return tr_format!(
+                    "{san} выигрывает материал при размене. За {victim} на {sq} соперник отдаёт менее ценную фигуру.",
+                    "{san} wins material. Your opponent trades a less valuable piece for {victim} on {sq}."
                 );
             }
         }
         if let Some(r) = m.capture() {
-            return format!(
+            return tr_format!(
                 "После {san} соперник забирает {}. Перед ходом проверьте ответные взятия.",
+                "After {san}, your opponent takes {}. Check for recaptures before moving.",
                 object(r)
             );
         }
         if a.pos == Chess::default() {
             let why = match UciMove::from_standard(played).to_string().as_str() {
-                "f2f3" => "Пешка на f3 закрывает выход коню и открывает диагональ e1–h4 к королю.",
-                "g2g4" => "Пешка далеко от центра, а на королевском фланге стало меньше защиты.",
+                "f2f3" => tr!(
+                    "Пешка на f3 закрывает выход коню и открывает диагональ e1–h4 к королю.",
+                    "The pawn on f3 blocks the knight and opens the e1–h4 diagonal towards your king."
+                ),
+                "g2g4" => tr!(
+                    "Пешка далеко от центра, а на королевском фланге стало меньше защиты.",
+                    "The pawn is far from the center and your kingside has less protection."
+                ),
                 "a2a3" | "a2a4" | "h2h3" | "h2h4" => {
-                    "Крайняя пешка не борется за центр. Соперник может занять его первым."
+                    tr!(
+                        "Крайняя пешка не борется за центр. Соперник может занять его первым.",
+                        "A rook pawn does little to control the center. Your opponent can take it first."
+                    )
                 }
                 "g1h3" | "b1a3" => {
-                    "На краю доски конь контролирует меньше полей, чем на c3 или f3."
+                    tr!(
+                        "На краю доски конь контролирует меньше полей, чем на c3 или f3.",
+                        "On the edge, your knight controls fewer squares than on c3 or f3."
+                    )
                 }
                 _ => "",
             };
             if !why.is_empty() {
-                return format!("{why} Сильный ответ — {san}.");
+                return tr_format!(
+                    "{why} Сильный ответ — {san}.",
+                    "{why} A strong reply is {san}."
+                );
             }
         }
         if let Some(best) = a.lines[0].first(&a.pos)
@@ -631,15 +783,24 @@ pub fn feedback(a: &Frame, b: &Frame, grade: usize) -> String {
             && !best.is_en_passant()
             && !attacked(&a.pos, dest(best), b.pos.turn())
         {
-            return format!(
+            return tr_format!(
                 "Можно было взять незащищённую фигуру — {} на {}. Теперь у соперника есть {san}.",
+                "You could have taken an undefended piece — {} on {}. Now your opponent has {san}.",
                 object(r),
                 dest(best)
             );
         }
-        return format!("Сильный ответ — {san}. {}", explain(&b.pos, m, false));
+        return tr_format!(
+            "Сильный ответ — {san}. {}",
+            "A strong reply is {san}. {}",
+            explain(&b.pos, m, false)
+        );
     }
-    "Сравните ход с лучшим вариантом.".into()
+    tr!(
+        "Сравните ход с лучшим вариантом.",
+        "Compare your move with the best line."
+    )
+    .into()
 }
 
 #[cfg(test)]
@@ -653,7 +814,7 @@ mod tests {
         assert!(explain(&c, castle, false).contains("Рокировка"));
         let ep = fen("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2");
         assert!(legal(&ep, "e5d6").unwrap().is_en_passant());
-        let p = fen(PUZZLES[8].1);
+        let p = fen(puzzles()[8].1);
         assert_eq!(
             p.legal_moves().iter().filter(|m| m.is_promotion()).count(),
             4
@@ -661,7 +822,7 @@ mod tests {
     }
     #[test]
     fn puzzles_have_mates() {
-        for (name, s) in PUZZLES {
+        for (name, s) in puzzles() {
             let p = fen(s);
             assert!(
                 p.legal_moves()
@@ -728,10 +889,16 @@ pub fn castle_obstacle(pos: &Chess, from: Square, to: Square) -> Option<String> 
     };
     let side = CastlingSide::from_king_side(short);
     if !pos.castles().has(us, side) {
-        return Some("Право на эту рокировку потеряно. Король или ладья уже ходили, либо исходная ладья взята.".into());
+        return Some(tr!("Право на эту рокировку потеряно. Король или ладья уже ходили, либо исходная ладья взята.", "Castling rights are lost. The king or rook has moved or the original rook was captured.").into());
     }
     if pos.is_check() {
-        return Some("Король под шахом. Сначала защититесь от шаха.".into());
+        return Some(
+            tr!(
+                "Король под шахом. Сначала защититесь от шаха.",
+                "You are in check. Get your king out of check first."
+            )
+            .into(),
+        );
     }
     let blocked = pos.castles().path(us, side) & pos.board().occupied();
     if blocked.any() {
@@ -740,8 +907,9 @@ pub fn castle_obstacle(pos: &Chess, from: Square, to: Square) -> Option<String> 
             .map(|s| s.to_string())
             .collect::<Vec<_>>()
             .join(", ");
-        return Some(format!(
-            "Путь между королём и ладьёй занят. Нужно освободить {squares}."
+        return Some(tr_format!(
+            "Путь между королём и ладьёй занят. Нужно освободить {squares}.",
+            "Pieces block the path between the king and rook. Clear {squares}."
         ));
     }
     for sq in [side.rook_to(us), side.king_to(us)] {
@@ -749,8 +917,9 @@ pub fn castle_obstacle(pos: &Chess, from: Square, to: Square) -> Option<String> 
             .board()
             .attacks_to(sq, !us, pos.board().occupied().without(king));
         if let Some(attacker) = attacks.first() {
-            return Some(format!(
-                "Фигура с {attacker} атакует {sq}. Королю нельзя проходить через битое поле или останавливаться на нём."
+            return Some(tr_format!(
+                "Фигура с {attacker} атакует {sq}. Королю нельзя проходить через битое поле или останавливаться на нём.",
+                "The piece on {attacker} attacks {sq}. Your king cannot cross or land on an attacked square."
             ));
         }
     }

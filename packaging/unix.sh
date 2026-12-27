@@ -56,12 +56,17 @@ EOF
 fi
 (cd engine/syzygy && shasum -a 256 -c SHA256SUMS)
 cp target/release/gambit engine/stockfish/stockfish "$bin/"
+mkdir -p "$res/Stockfish-source"
+cp -R engine/stockfish/src "$res/Stockfish-source/"
+if [[ -d engine/stockfish/scripts ]]; then cp -R engine/stockfish/scripts "$res/Stockfish-source/"; fi
 cp -R engine/syzygy "$res/"
+mkdir -p "$res/docs"
+cp docs/*.md "$res/docs/"
 cp README.md LICENSE licenses/*.txt engine/stockfish/{AUTHORS,Copying.txt} "$res/"
 if [[ $(uname) == Darwin ]]; then
     codesign --force --sign - "$bin/stockfish"
-    codesign --force --sign - "$root/.."
-    codesign --verify --deep --strict "$root/.."
+    codesign --force --sign - target/package-mac/Applications/Gambit.app
+    codesign --verify --deep --strict target/package-mac/Applications/Gambit.app
     pkgbuild --root target/package-mac --identifier io.github.m1naton.gambit --version 0.3.0 --install-location / "dist/Gambit-macOS-$(uname -m).pkg"
 else
     dpkg-deb --build --root-owner-group "$root" dist/Gambit-Linux-amd64.deb

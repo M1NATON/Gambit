@@ -27,15 +27,17 @@ pub(crate) struct People {
 fn path() -> PathBuf {
     Library::path().with_file_name("profiles.json")
 }
-const PRESETS: [(&str, &str); 4] = [
-    ("fox.svg", "Лис"),
-    ("owl.svg", "Сова"),
-    ("cat.svg", "Кот"),
-    ("bear.svg", "Медведь"),
-];
+fn presets() -> [(&'static str, &'static str); 4] {
+    [
+        ("fox.svg", tr!("Лис", "Fox")),
+        ("owl.svg", tr!("Сова", "Owl")),
+        ("cat.svg", tr!("Кот", "Cat")),
+        ("bear.svg", tr!("Медведь", "Bear")),
+    ]
+}
 fn picture(index: usize, photo: &Photo, preset: Option<usize>) -> Img {
-    if let Some((path, _)) = preset.and_then(|i| PRESETS.get(i)) {
-        return img(*path);
+    if let Some((path, _)) = preset.and_then(|i| presets().get(i).copied()) {
+        return img(path);
     }
     match photo {
         Some(p) => img(p.clone()),
@@ -79,7 +81,7 @@ impl People {
         let mut names = saved.names;
         for i in 0..2 {
             if names[i].is_empty() {
-                names[i] = ["Вы", "Михаил"][i].into();
+                names[i] = [tr!("Вы", "You"), tr!("Михаил", "Michael")][i].into();
             }
         }
         Self {
@@ -118,7 +120,10 @@ impl People {
         if names.iter().any(|name| {
             name.is_empty() || name.chars().count() > 24 || name.chars().any(char::is_control)
         }) {
-            self.error = Some("Введите оба имени длиной от 1 до 24 символов.");
+            self.error = Some(tr!(
+                "Введите оба имени длиной от 1 до 24 символов.",
+                "Enter two names of 1 to 24 characters each."
+            ));
             return false;
         }
         let data = Stored {
@@ -138,7 +143,10 @@ impl People {
             Ok(())
         };
         if write().is_err() {
-            self.error = Some("Не удалось сохранить профиль. Проверьте доступ к папке.");
+            self.error = Some(tr!(
+                "Не удалось сохранить профиль. Проверьте доступ к папке.",
+                "Could not save your profile. Check folder permissions."
+            ));
             return false;
         }
         self.photos = self.preview.clone();
@@ -159,7 +167,7 @@ impl Gambit {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Выбрать фото".into()),
+            prompt: Some(tr!("Выбрать фото", "Choose photo").into()),
         });
         cx.spawn(async move |weak, cx| {
             let photo = match rx.await {
@@ -185,7 +193,12 @@ impl Gambit {
                         p.preview[i] = png(bytes);
                         p.choices[i] = None;
                     }
-                    Some(Err(_)) => p.error = Some("Выберите PNG, JPG или WebP до 25 МБ и 40 Мп."),
+                    Some(Err(_)) => {
+                        p.error = Some(tr!(
+                            "Выберите PNG, JPG или WebP до 25 МБ и 40 Мп.",
+                            "Choose a PNG, JPG or WebP up to 25 MB and 40 MP."
+                        ))
+                    }
                     None => {}
                 }
                 cx.notify()
@@ -197,13 +210,19 @@ impl Gambit {
         let p = &self.people;
         let mut form = panel(cx).size_full().p_4().gap_3().child(
             row()
-                .child(label("Профиль и тренер").text_xl())
+                .child(label(tr!("Профиль и тренер", "Player and coach")).text_xl())
                 .child(spacer())
-                .child(tool("close-profile", "x", "Закрыть", Action::Cancel, cx)),
+                .child(tool(
+                    "close-profile",
+                    "x",
+                    tr!("Закрыть", "Close"),
+                    Action::Cancel,
+                    cx,
+                )),
         );
         for i in 0..2 {
             let mut options = row().gap_1();
-            for (j, (path, title)) in PRESETS.into_iter().enumerate() {
+            for (j, (path, title)) in presets().into_iter().enumerate() {
                 options = options.child(
                     btn(("preset", 4 * i + j), "", Action::Preset(i, Some(j)), cx)
                         .ghost()
@@ -237,7 +256,15 @@ impl Gambit {
                                     .flex_1()
                                     .min_w_0()
                                     .gap_1()
-                                    .child(label(["Ваш ник", "Имя тренера"][i]).text_sm())
+                                    .child(
+                                        label(
+                                            [
+                                                tr!("Ваш ник", "Your name"),
+                                                tr!("Имя тренера", "Coach name"),
+                                            ][i],
+                                        )
+                                        .text_sm(),
+                                    )
                                     .child(Input::new(&p.fields[i]).large()),
                             ),
                     )
@@ -245,15 +272,20 @@ impl Gambit {
                         options
                             .child(spacer())
                             .child(
-                                btn(("upload", i), "Загрузить", Action::Upload(i), cx)
-                                    .h_9()
-                                    .disabled(p.pending),
+                                btn(
+                                    ("upload", i),
+                                    tr!("Загрузить", "Upload"),
+                                    Action::Upload(i),
+                                    cx,
+                                )
+                                .h_9()
+                                .disabled(p.pending),
                             )
                             .child(
                                 tool(
                                     ("reset-photo", i),
                                     "rotate-ccw",
-                                    "Вернуть исходное фото",
+                                    tr!("Вернуть исходное фото", "Restore default photo"),
                                     Action::Preset(i, None),
                                     cx,
                                 )
@@ -264,12 +296,12 @@ impl Gambit {
                     ),
             );
         }
-        form.child(dim("Имя до 24 символов. Фото PNG, JPG или WebP обрезается по центру и хранится локально.",cx).line_height(rems(1.2)))
-            .child(spacer()).when(p.pending,|f|f.child(dim("Загружаю фото…",cx)))
+        form.child(dim(tr!("Имя до 24 символов. Фото PNG, JPG или WebP обрезается по центру и хранится локально.", "Up to 24 characters. PNG, JPG or WebP photos are cropped to the center and saved locally."),cx).line_height(rems(1.2)))
+            .child(spacer()).when(p.pending,|f|f.child(dim(tr!("Загружаю фото…", "Loading photo…"),cx)))
             .when_some(p.error,|f,e|f.child(dim(e,cx).text_color(cx.theme().danger)))
             .child(row().gap_2()
-                .child(btn("cancel-profile","Отмена",Action::Cancel,cx).h_11().flex_1())
-                .child(btn("save-profile","Сохранить",Action::SaveProfile,cx).primary().h_11().flex_1().disabled(p.pending)))
+                .child(btn("cancel-profile",tr!("Отмена", "Cancel"),Action::Cancel,cx).h_11().flex_1())
+                .child(btn("save-profile",tr!("Сохранить", "Save"),Action::SaveProfile,cx).primary().h_11().flex_1().disabled(p.pending)))
     }
 }
 

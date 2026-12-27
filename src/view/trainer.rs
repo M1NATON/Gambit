@@ -6,14 +6,14 @@ impl Gambit {
     pub(super) fn level_picker(&self, compact: bool, cx: &mut Context<Self>) -> Div {
         let d = &self.draft;
         let mut picker = col().gap_2().when(self.panel == Panel::Setup, |p| {
-            p.child(label("Сила соперника"))
+            p.child(label(tr!("Сила соперника", "Opponent strength")))
         });
         for pair in [0, 2] {
             let mut r = row().gap_2();
             for i in [pair, pair + 1] {
                 r = r.child(
                     choice(
-                        btn(("level", i), LEVELS[i], Action::Level(i), cx),
+                        btn(("level", i), levels()[i], Action::Level(i), cx),
                         d.level == i,
                         compact,
                         cx,
@@ -24,16 +24,36 @@ impl Gambit {
             picker = picker.child(r)
         }
         let desc = match d.level {
-            0 => "Часто упускает угрозы. Удобно учиться брать незащищённые фигуры.",
-            1 => "Сочетает сильные ходы с ошибками. Проверяйте ответы соперника.",
-            2 => "Обычно играет точно. Ищите тактические возможности и защищайте короля.",
-            3 => "Выбирает первый вариант движка и дольше рассчитывает продолжения.",
-            _ => "Каждые 3 самостоятельных хода бот подстраивается под качество вашей игры.",
+            0 => tr!(
+                "Часто упускает угрозы. Удобно учиться брать незащищённые фигуры.",
+                "Often misses threats. Practice capturing undefended pieces."
+            ),
+            1 => tr!(
+                "Сочетает сильные ходы с ошибками. Проверяйте ответы соперника.",
+                "Mixes strong moves with mistakes. Look for your opponent’s replies."
+            ),
+            2 => tr!(
+                "Обычно играет точно. Ищите тактические возможности и защищайте короля.",
+                "Usually plays accurately. Look for tactics and protect your king."
+            ),
+            3 => tr!(
+                "Выбирает первый вариант движка и дольше рассчитывает продолжения.",
+                "Takes more time to calculate and plays the engine’s top choice."
+            ),
+            _ => tr!(
+                "Каждые 3 самостоятельных хода бот подстраивается под качество вашей игры.",
+                "Every 3 independent moves, the bot adjusts to your play."
+            ),
         };
         let picker = picker
             .child(choice(
-                btn(("level", AUTO), "Адаптивный", Action::Level(AUTO), cx)
-                    .icon(icon("brain-circuit")),
+                btn(
+                    ("level", AUTO),
+                    tr!("Адаптивный", "Adaptive"),
+                    Action::Level(AUTO),
+                    cx,
+                )
+                .icon(icon("brain-circuit")),
                 d.level == AUTO,
                 compact,
                 cx,
@@ -70,10 +90,10 @@ impl Gambit {
                 row()
                     .gap_2()
                     .child(icon("chart-no-axes-combined").text_color(cx.theme().primary))
-                    .child(label("Уровень бота").text_sm())
+                    .child(label(tr!("Уровень бота", "Bot level")).text_sm())
                     .child(spacer())
                     .child(
-                        label(LEVELS[level])
+                        label(levels()[level])
                             .text_sm()
                             .text_color(cx.theme().primary),
                     ),
@@ -82,15 +102,19 @@ impl Gambit {
         if d.level == AUTO {
             let n = stats.grades.len();
             card = card.child(dim(
-                format!(
+                tr_format!(
                     "Самостоятельных решений — {n}. Следующая проверка после решения №{}.",
+                    "Independent decisions — {n}. Next review after move #{}.",
                     n + 3 - n % 3
                 ),
                 cx,
             ))
         } else {
             card = card.child(dim(
-                "Уровень останется таким до конца партии, если вы сами его не измените.",
+                tr!(
+                    "Уровень останется таким до конца партии, если вы сами его не измените.",
+                    "The level stays the same for this game unless you change it."
+                ),
                 cx,
             ))
         }
@@ -103,7 +127,7 @@ impl Gambit {
             "{}. {}  ·  {}",
             l.ply.div_ceil(2),
             side_name,
-            GRADES[l.grade]
+            grades()[l.grade]
         );
         let mut pane = panel(cx).size_full().p_4().gap_3().child(
             row()
@@ -112,14 +136,14 @@ impl Gambit {
                 .child(self.people.avatar(1).size_10().rounded_full())
                 .child(
                     col()
-                        .child(label("Сравнение ходов").text_lg())
+                        .child(label(tr!("Сравнение ходов", "Compare moves")).text_lg())
                         .child(label(title).text_sm().text_color(grade(l.grade))),
                 )
                 .child(spacer())
                 .child(tool(
                     "close-lesson",
                     "x",
-                    "Закрыть  Esc",
+                    tr!("Закрыть  Esc", "Close  Esc"),
                     Action::Cancel,
                     cx,
                 )),
@@ -141,12 +165,13 @@ impl Gambit {
         }
         pane = pane.child(tabs).child(
             dim(
-                format!(
+                tr_format!(
                     "Оценки со стороны {}. Выберите ход для показа.",
-                    if side_name == "Белые" {
-                        "белых"
+                    "Scores from {}’s perspective. Select a move to view.",
+                    if side_name == tr!("Белые", "White") {
+                        tr!("белых", "White")
                     } else {
-                        "чёрных"
+                        tr!("чёрных", "Black")
                     }
                 ),
                 cx,
@@ -160,14 +185,14 @@ impl Gambit {
         for j in 0..2 {
             let name = if j == 0 {
                 if your_move {
-                    "Ваш ход"
+                    tr!("Ваш ход", "Your move")
                 } else {
-                    "В партии"
+                    tr!("В партии", "Played")
                 }
             } else if l.grade == 0 {
-                "Альтернатива"
+                tr!("Альтернатива", "Alternative")
             } else {
-                "Ход тренера"
+                tr!("Ход тренера", "Coach’s move")
             };
             let tone = if j == 0 {
                 grade(l.grade)
@@ -203,7 +228,7 @@ impl Gambit {
                         .gap_2()
                         .text_color(cx.theme().primary)
                         .child(icon("lightbulb").small())
-                        .child(label("В чём разница")),
+                        .child(label(tr!("В чём разница", "What changes"))),
                 )
                 .child(
                     div()
@@ -218,7 +243,7 @@ impl Gambit {
             tool(
                 "lesson-back",
                 "chevron-left",
-                "На шаг назад",
+                tr!("На шаг назад", "Step back"),
                 Action::Step(l.step.saturating_sub(1)),
                 cx,
             )
@@ -237,7 +262,7 @@ impl Gambit {
             tool(
                 "lesson-next",
                 "chevron-right",
-                "Следующий ход",
+                tr!("Следующий ход", "Next move"),
                 Action::Step(l.step + 1),
                 cx,
             )
@@ -259,25 +284,40 @@ impl Gambit {
                     .gap_2()
                     .flex_none()
                     .child(
-                        btn("back-compare", "Вернуться", Action::Cancel, cx)
-                            .h_10()
-                            .icon(icon("undo-2"))
-                            .flex_1(),
+                        btn(
+                            "back-compare",
+                            tr!("Вернуться", "Return"),
+                            Action::Cancel,
+                            cx,
+                        )
+                        .h_10()
+                        .icon(icon("undo-2"))
+                        .flex_1(),
                     )
                     .when(self.paused, |r| {
                         r.child(
-                            btn("lesson-retry", "Переиграть", Action::Undo, cx)
-                                .h_10()
-                                .primary()
-                                .flex_1(),
+                            btn(
+                                "lesson-retry",
+                                tr!("Переиграть", "Replay"),
+                                Action::Undo,
+                                cx,
+                            )
+                            .h_10()
+                            .primary()
+                            .flex_1(),
                         )
                     })
                     .when(!self.paused, |r| {
                         r.child(
-                            btn("lesson-first", "В начало", Action::Step(0), cx)
-                                .h_10()
-                                .disabled(l.step == 0)
-                                .flex_1(),
+                            btn(
+                                "lesson-first",
+                                tr!("В начало", "Start"),
+                                Action::Step(0),
+                                cx,
+                            )
+                            .h_10()
+                            .disabled(l.step == 0)
+                            .flex_1(),
                         )
                     }),
             )
@@ -294,9 +334,15 @@ impl Gambit {
                     .flex_none()
                     .gap_2()
                     .child(icon("chart-no-axes-combined").text_color(cx.theme().primary))
-                    .child(label("Итоги партии").text_xl())
+                    .child(label(tr!("Итоги партии", "Game summary")).text_xl())
                     .child(spacer())
-                    .child(tool("dismiss-results", "x", "К доске", Action::Cancel, cx)),
+                    .child(tool(
+                        "dismiss-results",
+                        "x",
+                        tr!("К доске", "Back to board"),
+                        Action::Cancel,
+                        cx,
+                    )),
             )
             .child(
                 label(self.game.result().unwrap_or_default())
@@ -305,7 +351,7 @@ impl Gambit {
             );
         let mut body = col().min_h_0().flex_1().id("report");
         if self.game.settings.two {
-            body=body.child(dim("В партии за одной доской оценка Эло отключена. Ходы обоих игроков доступны в разборе.",cx));
+            body=body.child(dim(tr!("В партии за одной доской оценка Эло отключена. Ходы обоих игроков доступны в разборе.", "Elo is disabled for local two-player games. Review moves by either player."),cx));
         } else {
             let mut hero = col()
                 .flex_none()
@@ -313,28 +359,41 @@ impl Gambit {
                 .rounded_lg()
                 .gap_2()
                 .bg(cx.theme().muted)
-                .child(label("Примерный уровень игры").text_sm());
+                .child(label(tr!("Примерный уровень игры", "Estimated playing level")).text_sm());
             if let Some((lo, hi)) = stats.estimate() {
                 hero = hero
                     .child(
-                        label(format!("{lo}–{hi} Эло"))
+                        label(tr_format!("{lo}–{hi} Эло", "{lo}–{hi} Elo"))
                             .text_2xl()
                             .text_color(cx.theme().primary),
                     )
                     .child(dim(
                         if stats.grades.len() < 10 {
-                            "Слишком мало ходов для уверенной оценки."
+                            tr!(
+                                "Слишком мало ходов для уверенной оценки.",
+                                "Too few moves for a reliable estimate."
+                            )
                         } else {
-                            "Учебный ориентир по качеству решений за эту партию."
+                            tr!(
+                                "Учебный ориентир по качеству решений за эту партию.",
+                                "A training estimate based on your decisions this game."
+                            )
                         },
                         cx,
                     ))
                     .child(
                         row()
                             .gap_2()
-                            .child(label(format!("Качество  {}%", stats.quality_pct())))
+                            .child(label(tr_format!(
+                                "Качество  {}%",
+                                "Quality  {}%",
+                                stats.quality_pct()
+                            )))
                             .child(spacer())
-                            .child(dim(format!("Ходов  {}", stats.grades.len()), cx)),
+                            .child(dim(
+                                tr_format!("Ходов  {}", "Moves  {}", stats.grades.len()),
+                                cx,
+                            )),
                     )
                     .child(
                         div()
@@ -351,23 +410,34 @@ impl Gambit {
                             ),
                     )
             } else {
-                hero = hero.child(label("Недостаточно данных")).child(dim(
-                    "Для оценки нужны самостоятельные решения в новых позициях.",
-                    cx,
-                ))
+                hero = hero
+                    .child(label(tr!("Недостаточно данных", "Not enough data")))
+                    .child(dim(
+                        tr!(
+                            "Для оценки нужны самостоятельные решения в новых позициях.",
+                            "Play unassisted moves in new positions to get an estimate."
+                        ),
+                        cx,
+                    ))
             }
             let excluded = stats.assisted + stats.forced + stats.earlier;
             body = body.child(hero);
             if excluded > 0 {
-                let info = format!(
+                let info = tr_format!(
                     "Исключено из оценки — {excluded}. С подсказкой или повторно — {}, вынужденных — {}, до начала оценки — {}.",
-                    stats.assisted, stats.forced, stats.earlier
+                    "Excluded — {excluded}. Hints or retries — {}, forced — {}, before tracking — {}.",
+                    stats.assisted,
+                    stats.forced,
+                    stats.earlier
                 );
                 body = body.child(dim(info, cx).mt_2().flex_none())
             }
             body = body.child(
                 dim(
-                    "Локальная оценка по ходам, без калибровки по реальным рейтингам.",
+                    tr!(
+                        "Локальная оценка по ходам, без калибровки по реальным рейтингам.",
+                        "Local estimate based on moves. Uncalibrated against real ratings."
+                    ),
                     cx,
                 )
                 .mt_2()
@@ -377,16 +447,35 @@ impl Gambit {
                 let base = self.game.settings.initial_level;
                 let now = self.game.strength();
                 let text = if base == now {
-                    format!("Авто  ·  {}", LEVELS[now])
+                    tr_format!("Авто  ·  {}", "Auto  ·  {}", levels()[now])
                 } else {
-                    format!("Авто  ·  {} → {}", LEVELS[base], LEVELS[now])
+                    tr_format!(
+                        "Авто  ·  {} → {}",
+                        "Auto  ·  {} → {}",
+                        levels()[base],
+                        levels()[now]
+                    )
                 };
                 body = body.child(label(text).text_sm().mt_3().flex_none());
             }
             if stats.critical.is_empty() && (!stats.grades.is_empty() || excluded > 0) {
-                body = body.child(dim("В оценённых ходах серьёзных ошибок не найдено.", cx).mt_3())
+                body = body.child(
+                    dim(
+                        tr!(
+                            "В оценённых ходах серьёзных ошибок не найдено.",
+                            "No major mistakes found in the evaluated moves."
+                        ),
+                        cx,
+                    )
+                    .mt_3(),
+                )
             } else if !stats.critical.is_empty() {
-                body = body.child(label("Что стоит разобрать").mt_3().mb_2().flex_none());
+                body = body.child(
+                    label(tr!("Что стоит разобрать", "Moves to review"))
+                        .mt_3()
+                        .mb_2()
+                        .flex_none(),
+                );
                 for i in stats.critical.iter().copied() {
                     let g = self.game.grade(i).unwrap();
                     body = body.child(
@@ -396,7 +485,7 @@ impl Gambit {
                                 "{}. {}   ·   {}",
                                 i.div_ceil(2),
                                 self.game.frames[i].san,
-                                GRADES[g]
+                                grades()[g]
                             ),
                             Action::Compare(i),
                             cx,
@@ -424,15 +513,20 @@ impl Gambit {
                 .gap_2()
                 .flex_none()
                 .child(
-                    btn("report-analyze", "Разбор", Action::Analyze, cx)
-                        .h_10()
-                        .icon(icon("chart-no-axes-combined"))
-                        .flex_1(),
+                    btn(
+                        "report-analyze",
+                        tr!("Разбор", "Review"),
+                        Action::Analyze,
+                        cx,
+                    )
+                    .h_10()
+                    .icon(icon("chart-no-axes-combined"))
+                    .flex_1(),
                 )
                 .child(
                     btn(
                         "report-new",
-                        "Новая партия…",
+                        tr!("Новая партия…", "New game…"),
                         Action::Panel(Panel::Setup),
                         cx,
                     )
@@ -448,23 +542,32 @@ impl Gambit {
             row()
                 .gap_2()
                 .child(icon("target").text_color(cx.theme().primary))
-                .child(label("План на дебют").text_lg()),
+                .child(label(tr!("План на дебют", "Opening plan")).text_lg()),
         );
         for (img_path, title, detail) in [
             (
                 "wp.svg",
-                "Займите центр",
-                "Начните с пешки e или d, чтобы открыть дорогу фигурам.",
+                tr!("Займите центр", "Take the center"),
+                tr!(
+                    "Начните с пешки e или d, чтобы открыть дорогу фигурам.",
+                    "Start with the e- or d-pawn to open lines for your pieces."
+                ),
             ),
             (
                 "wn.svg",
-                "Развивайте фигуры",
-                "Выведите коней и слонов туда, где они влияют на центр.",
+                tr!("Развивайте фигуры", "Develop your pieces"),
+                tr!(
+                    "Выведите коней и слонов туда, где они влияют на центр.",
+                    "Move knights and bishops where they influence the center."
+                ),
             ),
             (
                 "wk.svg",
-                "Защитите короля",
-                "Освободите путь для рокировки и проверьте, нет ли шаха.",
+                tr!("Защитите короля", "Protect your king"),
+                tr!(
+                    "Освободите путь для рокировки и проверьте, нет ли шаха.",
+                    "Clear the path for castling and check for attacks."
+                ),
             ),
         ] {
             guide = guide.child(

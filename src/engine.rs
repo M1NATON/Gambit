@@ -43,7 +43,7 @@ pub fn score(cp: i32) -> String {
         return if cp > 0 { "1–0" } else { "0–1" }.into();
     }
     if n > 29000 {
-        format!("{}М{}", if cp < 0 { "−" } else { "" }, MATE - n)
+        tr_format!("{}М{}", "{}M{}", if cp < 0 { "−" } else { "" }, MATE - n)
     } else {
         format!("{:+.2}", cp as f32 / 100.)
     }
@@ -129,7 +129,10 @@ impl Engine {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .context("Не найден Stockfish рядом с программой")?;
+            .context(tr!(
+                "Не найден Stockfish рядом с программой",
+                "Stockfish is missing from the application folder"
+            ))?;
         let input = child.stdin.take().unwrap();
         let stdout = child.stdout.take().unwrap();
         let (tx, output) = mpsc::channel();
@@ -165,7 +168,7 @@ impl Engine {
     fn read(&self) -> Result<String> {
         self.output
             .recv_timeout(Duration::from_secs(8))
-            .context("Stockfish не отвечает")
+            .context(tr!("Stockfish не отвечает", "Stockfish is not responding"))
     }
     fn search(&mut self, position: &str, ms: u32) -> Result<Vec<Line>> {
         writeln!(self.input, "position {position}\ngo movetime {ms}")?;
@@ -193,7 +196,13 @@ impl Engine {
                 if last.len() > lines.len() && last.iter().any(|l| l.moves[0] == best) {
                     lines = last
                 }
-                ensure!(!lines.is_empty(), "Stockfish не вернул оценку");
+                ensure!(
+                    !lines.is_empty(),
+                    tr!(
+                        "Stockfish не вернул оценку",
+                        "Stockfish returned no evaluation"
+                    )
+                );
                 if let Some(i) = lines.iter().position(|l| l.moves[0] == best) {
                     lines.swap(0, i)
                 }

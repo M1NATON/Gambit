@@ -54,14 +54,16 @@ fn response_delta(actual: &[Frame], better: &[Frame]) -> Option<String> {
         && !threat.is_en_passant()
     {
         if after.board().role_at(sq) != Some(r) || after.board().color_at(sq) != Some(us) {
-            return Some(format!(
+            return Some(tr_format!(
                 "В этом варианте на {sq} уже нет цели для {san}. Соперник не сможет так же забрать {}.",
+                "In this line there is no target on {sq} for {san}. Your opponent can no longer take {} the same way.",
                 object(r)
             ));
         }
         if same.is_none() {
-            return Some(format!(
-                "Теперь {san} невозможно. Фигура на {sq} больше не попадает под это взятие."
+            return Some(tr_format!(
+                "Теперь {san} невозможно. Фигура на {sq} больше не попадает под это взятие.",
+                "Now {san} is impossible. The piece on {sq} is safe from this capture."
             ));
         }
         if !defended(&actual[1].pos, sq, us) && defended(after, sq, us) {
@@ -72,8 +74,9 @@ fn response_delta(actual: &[Frame], better: &[Frame]) -> Option<String> {
                 .iter()
                 .find(|m| m.is_capture() && dest(**m) == sq)
             {
-                return Some(format!(
+                return Some(tr_format!(
                     "Вместо потери фигуры на {sq} вы получаете защиту. На {san} теперь есть {}.",
+                    "You can save the piece on {sq}. Answer {san} with {}.",
                     SanPlus::from_move(p, m)
                 ));
             }
@@ -81,21 +84,24 @@ fn response_delta(actual: &[Frame], better: &[Frame]) -> Option<String> {
     }
     if reply.pos.is_check() {
         let Some(m) = same else {
-            return Some(format!(
-                "После этого хода соперник уже не может сыграть {san}. Проверьте, как изменилась линия атаки на короля."
+            return Some(tr_format!(
+                "После этого хода соперник уже не может сыграть {san}. Проверьте, как изменилась линия атаки на короля.",
+                "Your opponent can no longer play {san}. See how the line of attack on the king has changed."
             ));
         };
         let mut p = after.clone();
         p.play_unchecked(m);
         if !p.is_check() {
-            return Some(format!(
-                "Теперь ход на {sq} уже не даёт шаха. Вы сохраняете свободу выбора ответа."
+            return Some(tr_format!(
+                "Теперь ход на {sq} уже не даёт шаха. Вы сохраняете свободу выбора ответа.",
+                "A move to {sq} no longer gives check. You have more freedom to respond."
             ));
         }
         if reply.pos.is_checkmate() && !p.is_checkmate() {
             let defense = p.legal_moves().first().copied()?;
-            return Some(format!(
+            return Some(tr_format!(
                 "Раньше шах на {sq} был матом. Теперь на этот же шах есть защита — {}.",
+                "The check on {sq} used to be mate. Now you can defend with {}.",
                 SanPlus::from_move(p, defense)
             ));
         }
@@ -125,20 +131,21 @@ fn difference(a: &[Frame], b: &[Frame], grade: usize) -> String {
     let played = a[1].played.unwrap();
     let best = b[1].played.unwrap();
     if b[1].pos.is_checkmate() {
-        return "Вместо продолжения борьбы есть немедленный мат. Сначала ищите шахи и проверяйте все поля отхода короля.".into();
+        return tr!("Вместо продолжения борьбы есть немедленный мат. Сначала ищите шахи и проверяйте все поля отхода короля.", "You can give mate immediately. Look for checks first and cover every escape square.").into();
     }
     if let Some(note) = response_delta(a, b) {
         return note;
     }
     if best.is_castle() {
-        return "В центре королю грозит вскрытие линий. Рокировка решает задачу безопасности и одновременно выводит ладью.".into();
+        return tr!("В центре королю грозит вскрытие линий. Рокировка решает задачу безопасности и одновременно выводит ладью.", "Opening files in the center can expose your king. Castling shelters it and activates a rook.").into();
     }
     if let Some(r) = best.capture()
         && !best.is_en_passant()
         && !defended(root, dest(best), !us)
     {
-        return format!(
+        return tr_format!(
             "На {} можно сразу забрать {}. Проверьте, кто защищает эту фигуру, прежде чем дать сопернику время её увести.",
+            "On {} you can take {} immediately. Check its defenders before giving your opponent time to move it.",
             dest(best),
             object(r)
         );
@@ -170,13 +177,18 @@ fn difference(a: &[Frame], b: &[Frame], grade: usize) -> String {
                         && !right.occupied().contains(sq)
                 });
             let extra = if let Some(n) = knight {
-                format!(" Поле {sq} остаётся свободным для коня с {n}.")
+                tr_format!(
+                    " Поле {sq} остаётся свободным для коня с {n}.",
+                    " The square {sq} remains available to the knight on {n}."
+                )
             } else {
                 String::new()
             };
-            return format!(
+            return tr_format!(
                 "После {} у слона на {bishop} нет свободного поля для выхода. Ход {} открывает диагональ {bishop}–{to}.{extra} В дебюте проверяйте, каким фигурам помогает ход пешкой.",
-                a[1].san, b[1].san
+                "After {}, the bishop on {bishop} has no way out. Playing {} opens the {bishop}–{to} diagonal.{extra} In the opening, see which pieces each pawn move helps.",
+                a[1].san,
+                b[1].san
             );
         }
     }
@@ -184,9 +196,11 @@ fn difference(a: &[Frame], b: &[Frame], grade: usize) -> String {
     if depth >= 2 && grade >= 3 {
         let (av, bv) = (material(a, depth), material(b, depth));
         if bv > av {
-            return format!(
+            return tr_format!(
                 "Сравните позиции после {} и {}. Изменение материала в пешках за эти ходы — {av:+} и {bv:+}. Это промежуточный итог. Проверьте, остались ли ответные взятия.",
-                a[depth].san, b[depth].san
+                "Compare the positions after {} and {}. The material changes in pawn units are {av:+} and {bv:+}. Check for further recaptures.",
+                a[depth].san,
+                b[depth].san
             );
         }
     }
@@ -198,8 +212,9 @@ fn difference(a: &[Frame], b: &[Frame], grade: usize) -> String {
         .map(ToString::to_string)
         .collect::<Vec<_>>();
     if !gain.is_empty() {
-        return format!(
+        return tr_format!(
             "Разница в центре. После {} вы занимаете или атакуете {}, а после {} эти поля вне вашего контроля.",
+            "Compare central control. After {} you occupy or attack {}, while after {} you do not control those squares.",
             b[1].san,
             gain.join(", "),
             a[1].san
@@ -209,8 +224,9 @@ fn difference(a: &[Frame], b: &[Frame], grade: usize) -> String {
         && best.from().unwrap().rank() == us.backrank()
         && root.fullmoves().get() < 12
     {
-        return format!(
+        return tr_format!(
             "Ход {} вводит в игру ещё одну фигуру. Сравните её цели на {} с тем, что делает фигура на {sq}.",
+            "Playing {} develops another piece. Compare its targets on {} with the activity of the piece on {sq}.",
             b[1].san,
             dest(best)
         );
@@ -219,14 +235,18 @@ fn difference(a: &[Frame], b: &[Frame], grade: usize) -> String {
         let response = reply.played.unwrap();
         if let Some(answer) = b.get(2) {
             if legal(&b[1].pos, &UciMove::from_standard(response).to_string()).is_none() {
-                return format!(
+                return tr_format!(
                     "После {} ответ {} уже невозможен по правилам. Вместо него движок ожидает {}. Сравните, какие линии открылись или закрылись.",
-                    b[1].san, reply.san, answer.san
+                    "After {}, the reply {} is no longer legal. The engine expects {} instead. Which lines opened or closed?",
+                    b[1].san,
+                    reply.san,
+                    answer.san
                 );
             }
             if let Some(plan) = b.get(3) {
-                return format!(
+                return tr_format!(
                     "Сопоставьте первые три хода. На {} в варианте {} можно сыграть {}. {}",
+                    "Compare the first three moves. Against {} in the line starting with {}, you can play {}. {}",
                     answer.san,
                     b[1].san,
                     plan.san,
@@ -234,12 +254,15 @@ fn difference(a: &[Frame], b: &[Frame], grade: usize) -> String {
                 );
             }
         }
-        return format!(
+        return tr_format!(
             "После {} нужно учитывать ответ {}. Сравните доступные шахи и взятия соперника после {}.",
-            a[1].san, reply.san, b[1].san
+            "After {}, watch for {}. Compare the opponent’s checks and captures after {}.",
+            a[1].san,
+            reply.san,
+            b[1].san
         );
     }
-    "Сравните два продолжения по порядку. Сначала проверьте безопасность короля, затем взятия и нападения на незащищённые фигуры.".into()
+    tr!("Сравните два продолжения по порядку. Сначала проверьте безопасность короля, затем взятия и нападения на незащищённые фигуры.", "Follow both lines in order. Check king safety first, then captures and attacks on loose pieces.").into()
 }
 
 impl Lesson {
@@ -293,13 +316,18 @@ impl Lesson {
     pub fn step_note(&self) -> String {
         let i = self.step;
         if i == 0 {
-            return "На доске позиция до хода. Выберите вариант и пройдите его по шагам.".into();
+            return tr!(
+                "На доске позиция до хода. Выберите вариант и пройдите его по шагам.",
+                "The board shows the position before the move. Choose a line and step through it."
+            )
+            .into();
         }
         if i == 1
             && let Some(reply) = self.line().get(2)
         {
-            return format!(
+            return tr_format!(
                 "Ответ {}. {}",
+                "Reply — {}. {}",
                 reply.san,
                 explain(&self.frame().pos, reply.played.unwrap(), false)
             );

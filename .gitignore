@@ -1,3 +1,6 @@
+/docs/*.png
+!/docs/coach.png
+!/docs/start.png
 /target/
 /dist/
 /engine/stockfish/
