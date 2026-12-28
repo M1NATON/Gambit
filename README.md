@@ -26,7 +26,8 @@ Choose **English** or **Русский** on the welcome screen or in Settings. E
 - **Play** at a target Elo, use four presets, choose adaptive play or share the board locally.
 - **Play without coaching** via **New game → Computer → No coach**. Click the level next to Stockfish to switch during a game. Review remains available on demand.
 - **Ask for a hint** to get an idea first. Ask again for the move, an arrow and a sample continuation. Auto time gives the coach up to two seconds per hint at every difficulty.
-- **Compare lines** to see a tactical consequence, then replay from the position.
+- **Explore the plan** to see up to three moves for your side, with possible replies and the idea behind each step. Select a step to see it on the board.
+- **Compare lines** after a mistake to see what your move allows and how another move changes the position. Replay either continuation without changing your game.
 - **Review** completed games, revisit mistakes, practice mate in one and export PGN.
 - **Study endgames** with local Syzygy tables, a draw counter and draw offers.
 

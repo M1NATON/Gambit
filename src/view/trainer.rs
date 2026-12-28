@@ -192,24 +192,38 @@ impl Gambit {
     }
 
     pub(super) fn lesson_panel(&self, l: &Lesson, cx: &mut Context<Self>) -> Div {
-        let side_name = side(l.branches[0][0].pos.turn());
-        let title = format!(
-            "{}. {}  ·  {}",
-            l.ply.div_ceil(2),
-            side_name,
-            grades()[l.grade]
-        );
-        let mut pane = panel(cx).size_full().p_4().gap_3().child(
+        let side_name = side(l.first[0].pos.turn());
+        let title = if l.comparison.is_some() {
+            tr!("Сравнение ходов", "Compare moves")
+        } else {
+            tr!("План тренера", "Coach’s plan")
+        };
+        let subtitle = if let Some(c) = &l.comparison {
+            format!(
+                "{}. {}  ·  {}",
+                c.ply.div_ceil(2),
+                side_name,
+                grades()[c.grade]
+            )
+        } else {
+            tr_format!(
+                "{}  ·  Возможное продолжение",
+                "{}  ·  Sample continuation",
+                side_name
+            )
+        };
+        let mut pane = panel(cx).size_full().p_4().gap_2().child(
             row()
                 .gap_3()
                 .flex_none()
                 .child(self.people.avatar(1).size_10().rounded_full())
                 .child(
                     col()
-                        .child(label(tr!("Сравнение ходов", "Compare moves")).text_lg())
-                        .child(label(title).text_sm().text_color(grade(l.grade))),
+                        .flex_1()
+                        .min_w_0()
+                        .child(label(title).text_lg())
+                        .child(dim(subtitle, cx)),
                 )
-                .child(spacer())
                 .child(tool(
                     "close-lesson",
                     "x",
@@ -218,95 +232,102 @@ impl Gambit {
                     cx,
                 )),
         );
-        let mut tabs = row().flex_none().gap_2();
-        for j in 0..2 {
-            tabs = tabs.child(
-                btn(
-                    ("route", j),
-                    l.titles[j].clone(),
-                    Action::Alternative(j),
-                    cx,
-                )
-                .selected(l.choice == j)
-                .flex_1()
-                .large()
-                .when(l.choice == j, |b| b.text_color(cx.theme().primary)),
-            )
-        }
-        pane = pane.child(tabs).child(
-            dim(
-                tr_format!(
-                    "Оценки со стороны {}. Выберите ход для показа.",
-                    "Scores from {}’s perspective. Select a move to view.",
-                    if side_name == tr!("Белые", "White") {
-                        tr!("белых", "White")
-                    } else {
-                        tr!("чёрных", "Black")
-                    }
-                ),
-                cx,
-            )
-            .text_xs()
-            .flex_none(),
-        );
-        let mut notes = col().flex_1().min_h_0().id("lesson-text");
-        let your_move =
-            !self.game.settings.two && self.game.settings.player() == l.branches[0][0].pos.turn();
-        for j in 0..2 {
-            let name = if j == 0 {
-                if your_move {
-                    tr!("Ваш ход", "Your move")
-                } else {
-                    tr!("В партии", "Played")
-                }
-            } else if l.grade == 0 {
-                tr!("Альтернатива", "Alternative")
-            } else {
-                tr!("Ход тренера", "Coach’s move")
-            };
-            let tone = if j == 0 {
-                grade(l.grade)
-            } else if l.grade == 0 {
-                cx.theme().muted_foreground
-            } else {
-                cx.theme().success
-            };
+        let mut notes = col().flex_1().min_h_0().id(("lesson-text", l.choice));
+        if let Some(c) = &l.comparison {
+            let mut tabs = row().flex_none().gap_2();
+            for (j, title) in c.titles.iter().enumerate() {
+                tabs = tabs.child(
+                    btn(("route", j), title.clone(), Action::Alternative(j), cx)
+                        .selected(l.choice == j)
+                        .flex_1()
+                        .h_10()
+                        .when(l.choice == j, |b| b.text_color(cx.theme().primary)),
+                );
+            }
+            pane = pane.child(tabs);
             notes = notes.child(
                 col()
-                    .flex_none()
                     .gap_1()
-                    .mb_3()
-                    .child(label(format!("{name}  ·  {}", l.branches[j][1].san)).text_color(tone))
+                    .flex_none()
+                    .mb_2()
+                    .rounded_lg()
+                    .p_3()
+                    .bg(cx.theme().muted)
+                    .child(
+                        row()
+                            .gap_2()
+                            .text_color(cx.theme().primary)
+                            .child(icon("lightbulb").small())
+                            .child(label(tr!("В чём разница", "What changes"))),
+                    )
                     .child(
                         div()
                             .text_sm()
                             .line_height(rems(1.27))
-                            .child(l.notes[j].clone()),
+                            .child(c.contrast.clone()),
                     ),
             );
+            let heading = if l.choice == 0 {
+                tr!("Ход в партии", "Played move")
+            } else if c.grade == 0 {
+                tr!("Альтернатива", "Alternative")
+            } else {
+                tr!("План тренера", "Coach’s plan")
+            };
+            notes = notes.child(label(format!("{heading}  ·  {}", l.line()[1].san)).flex_none());
         }
-        notes = notes.child(
-            col()
-                .gap_1()
-                .flex_none()
-                .mb_1()
-                .rounded_lg()
-                .p_3()
-                .bg(cx.theme().muted)
-                .child(
-                    row()
-                        .gap_2()
-                        .text_color(cx.theme().primary)
-                        .child(icon("lightbulb").small())
-                        .child(label(tr!("В чём разница", "What changes"))),
+        let line = l.line();
+        if line.len() > 2 {
+            notes = notes.child(
+                dim(
+                    tr!(
+                        "Ответы соперника могут отличаться.",
+                        "Your opponent may reply differently."
+                    ),
+                    cx,
                 )
-                .child(
-                    div()
-                        .text_sm()
-                        .line_height(rems(1.27))
-                        .child(l.contrast.clone()),
-                ),
-        );
+                .text_xs()
+                .flex_none(),
+            );
+        }
+        for step in l.plan() {
+            let active = step.index == l.step;
+            notes = notes.child(
+                col()
+                    .flex_none()
+                    .mt_2()
+                    .gap_1()
+                    .child(
+                        row().child(
+                            btn(
+                                ("plan-move", step.index),
+                                step.label,
+                                Action::Step(step.index),
+                                cx,
+                            )
+                            .ghost()
+                            .small()
+                            .px_1()
+                            .selected(active)
+                            .text_color(cx.theme().primary)
+                            .icon(icon("move-right")),
+                        ),
+                    )
+                    .child(div().text_sm().line_height(rems(1.25)).child(step.reason)),
+            );
+        }
+        if line.len() % 2 == 1
+            && let Some(last) = line.last()
+        {
+            notes = notes.child(
+                dim(
+                    tr_format!("Ответ соперника — {}.", "Opponent’s reply — {}.", last.san),
+                    cx,
+                )
+                .mt_2()
+                .flex_none(),
+            );
+        }
         let mut actions = row().gap_1().flex_none();
         let end = l.line().len() - 1;
         actions = actions.child(

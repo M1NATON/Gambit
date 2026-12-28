@@ -37,6 +37,10 @@ The bot uses the same Stockfish 19 engine at every level. Beginner, Casual and A
 
 With Auto time, the first hint in a position gives Stockfish up to two seconds at every opponent level. Manual time and depth limits still apply. The coach reuses a search that already had the same time budget and uses Syzygy for covered endings. It checks for mate threats, checks, exchanges and double attacks. **Show move** reveals the arrow and a sample continuation when available. In **6…Nxe4 7.Nxe4 Qd4**, Black moves first. Your opponent may choose a different reply.
 
+**Hint → Show move → Explore the plan** opens a sample line when a reply is available during regular play. See up to three moves for your side, each with a short explanation. Select a step to see the position or use ← and → to follow both sides. Press **Esc** to return to the hint. Exploring a line leaves the game unchanged.
+
+After a mistake, select **Why is another move better?** The left tab shows your move and the right tab shows the coach’s line. Read **What changes** and play through both lines. For instance, after **6…Nxe4 7.Nxe4 Qd4** the queen attacks the knights on e4 and e5. If White castles, **8…Qxe5** wins back a piece.
+
 **½ Draw** opens a proposal. A half-move is a turn by either side. A pawn move or capture resets the 100-half-move counter. The app ends games automatically on stalemate, insufficient material, threefold repetition and the 50-move limit. A drawn tablebase position still requires accurate play. Syzygy covers three or four pieces including kings without castling rights. Outside the tables, the bot looks for at least 40 half-moves, six scores within ±0.25 and eight half-moves without a pawn move or capture.
 
 ## Shortcuts and backup

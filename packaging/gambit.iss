@@ -1,7 +1,7 @@
 [Setup]
 AppId=GambitChess.M1NATON
 AppName=Gambit
-AppVersion=0.5.0
+AppVersion=0.6.0
 DefaultDirName={localappdata}\Programs\Gambit
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible

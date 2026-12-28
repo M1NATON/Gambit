@@ -3,14 +3,19 @@ use crate::{
     game::*,
 };
 use shakmaty::{Chess, Color, Move, Position, Role, Square, san::SanPlus, uci::UciMove};
+mod plan;
 
-pub struct Lesson {
+pub struct Comparison {
     pub ply: usize,
     pub grade: usize,
-    pub branches: [Vec<Frame>; 2],
     pub titles: [String; 2],
-    pub notes: [String; 2],
     pub contrast: String,
+    pub alternative: Vec<Frame>,
+}
+
+pub struct Lesson {
+    pub first: Vec<Frame>,
+    pub comparison: Option<Comparison>,
     pub choice: usize,
     pub step: usize,
 }
@@ -27,6 +32,9 @@ fn path(root: &Frame, first: Move, tail: &[String]) -> Vec<Frame> {
         frame.san = san;
         frame.played = Some(m);
         positions.push(frame);
+        if pos.halfmoves() >= 100 || pos.is_insufficient_material() {
+            break;
+        }
     }
     positions
 }
@@ -122,6 +130,78 @@ fn material(line: &[Frame], end: usize) -> i32 {
         .sum()
 }
 
+// A geometric fork alone is not proof of a gain. Follow the same attacker
+// until it actually captures one of the two targets in this variation.
+fn fork_payoff(a: &[Frame], b: &[Frame]) -> Option<String> {
+    let reply = a.get(2)?;
+    for i in [1, 3] {
+        let fork = b.get(i)?;
+        let attack = fork.played?;
+        let capture = b.get(i + 2)?;
+        let take = capture.played?;
+        let from = dest(attack);
+        let sq = dest(take);
+        if attack.is_castle()
+            || take.from() != Some(from)
+            || !take.is_capture()
+            || take.is_en_passant()
+            || b[i + 1].played?.from() == Some(sq)
+            || dest(b[i + 1].played?) == sq
+        {
+            continue;
+        }
+        let victims = targets(&fork.pos, from);
+        if !victims.contains(&sq) || victims.len() < 2 {
+            continue;
+        }
+        let other = victims.into_iter().find(|&s| s != sq)?;
+        let setup = if i == 3 {
+            format!("{} {} ", b[1].san, b[2].san)
+        } else {
+            String::new()
+        };
+        let recovered = i == 3
+            && b[2].played?.capture() == take.capture()
+            && dest(b[2].played?) == dest(b[1].played?);
+        let effect = if recovered {
+            tr_format!(
+                "После {} ход {} возвращает {}.",
+                "After {}, {} wins back {}.",
+                b[i + 1].san,
+                capture.san,
+                object(take.capture()?)
+            )
+        } else {
+            tr_format!(
+                "После {} ход {} забирает {} на {sq}.",
+                "After {}, {} takes {} on {sq}.",
+                b[i + 1].san,
+                capture.san,
+                object(take.capture()?)
+            )
+        };
+        let response = reply.played?;
+        let missed = if response.from() == Some(sq) && Some(response.role()) == take.capture() {
+            tr_format!(
+                "После {} {} с {sq} уходит на {} ({}).",
+                "After {}, the {} moves from {sq} to {} ({}).",
+                a[1].san,
+                piece(response.role()).to_lowercase(),
+                dest(response),
+                reply.san
+            )
+        } else {
+            tr_format!("На {} есть {}.", "{} allows {}.", a[1].san, reply.san)
+        };
+        return Some(tr_format!(
+            "{missed} В линии {setup}{} возникает вилка на {other} и {sq}. {effect}",
+            "{missed} In the line {setup}{}, the fork hits {other} and {sq}. {effect}",
+            fork.san
+        ));
+    }
+    None
+}
+
 fn difference(a: &[Frame], b: &[Frame], grade: usize) -> String {
     if grade == 0 {
         return difference(b, a, 2);
@@ -133,8 +213,29 @@ fn difference(a: &[Frame], b: &[Frame], grade: usize) -> String {
     if b[1].pos.is_checkmate() {
         return tr!("Вместо продолжения борьбы есть немедленный мат. Сначала ищите шахи и проверяйте все поля отхода короля.", "You can give mate immediately. Look for checks first and cover every escape square.").into();
     }
-    if let Some(note) = response_delta(a, b) {
-        return note;
+    if let Some(reply) = a.get(2) {
+        if reply.pos.is_checkmate() {
+            let defense = response_delta(a, b).unwrap_or_else(|| plan::effect(b, 1));
+            return tr_format!(
+                "После {} следует мат {}. Сравните с ходом {}. {defense}",
+                "{} allows checkmate with {}. Compare this with {}. {defense}",
+                a[1].san,
+                reply.san,
+                b[1].san
+            );
+        }
+        if let Some(reason) = fork_payoff(a, b) {
+            return reason;
+        }
+        if let Some(note) = response_delta(a, b) {
+            return tr_format!(
+                "На {} есть {}. Что меняет {}? {note}",
+                "{} allows {}. What changes after {}? {note}",
+                a[1].san,
+                reply.san,
+                b[1].san
+            );
+        }
     }
     if best.is_castle() {
         return tr!("В центре королю грозит вскрытие линий. Рокировка решает задачу безопасности и одновременно выводит ладью.", "Opening files in the center can expose your king. Castling shelters it and activates a rook.").into();
@@ -192,7 +293,7 @@ fn difference(a: &[Frame], b: &[Frame], grade: usize) -> String {
             );
         }
     }
-    let depth = a.len().min(b.len()).saturating_sub(1).min(4);
+    let depth = a.len().min(b.len()).saturating_sub(1);
     if depth >= 2 && grade >= 3 {
         let (av, bv) = (material(a, depth), material(b, depth));
         if bv > av {
@@ -245,12 +346,15 @@ fn difference(a: &[Frame], b: &[Frame], grade: usize) -> String {
             }
             if let Some(plan) = b.get(3) {
                 return tr_format!(
-                    "Сопоставьте первые три хода. На {} в варианте {} можно сыграть {}. {}",
-                    "Compare the first three moves. Against {} in the line starting with {}, you can play {}. {}",
-                    answer.san,
+                    "После {} соперник может сыграть {}. {} В варианте {} на {} есть {}. {}",
+                    "After {}, your opponent can play {}. {} With {}, meet {} with {}. {}",
+                    a[1].san,
+                    reply.san,
+                    plan::effect(a, 2),
                     b[1].san,
+                    answer.san,
                     plan.san,
-                    explain(&answer.pos, plan.played.unwrap(), false)
+                    plan::effect(b, 3)
                 );
             }
         }
@@ -266,6 +370,9 @@ fn difference(a: &[Frame], b: &[Frame], grade: usize) -> String {
 }
 
 impl Lesson {
+    pub fn plan(&self) -> Vec<plan::PlanStep> {
+        plan::steps(self.line())
+    }
     pub fn new(game: &Game, i: usize) -> Option<Self> {
         let grade = game.grade(i)?;
         let root = &game.frames[i - 1];
@@ -276,11 +383,7 @@ impl Lesson {
             .iter()
             .find(|l| l.first(&root.pos).is_some_and(|x| x != m))?;
         let best = alt.first(&root.pos)?;
-        let mut first = path(
-            root,
-            m,
-            played.lines.first().map_or(&[], |l| l.moves.as_slice()),
-        );
+        let mut first = path(root, m, root.reply_line(played));
         first[1] = played.clone();
         let second = path(root, best, &alt.moves[1..]);
         let after = root.played_score(played)?;
@@ -297,20 +400,39 @@ impl Lesson {
             format!("{}   {}", played.san, score(after)),
             format!("{}   {}", second[1].san, score(alt.score)),
         ];
-        let notes = [feedback(root, played, grade), root.move_note(best)];
         Some(Self {
-            ply: i,
-            grade,
-            branches: [first, second],
-            titles,
-            notes,
-            contrast,
+            first,
+            comparison: Some(Comparison {
+                ply: i,
+                grade,
+                titles,
+                contrast,
+                alternative: second,
+            }),
+            choice: usize::from(grade >= 3),
+            step: 0,
+        })
+    }
+
+    pub fn from_hint(root: &Frame) -> Option<Self> {
+        let line = root.lines.first()?;
+        let first = path(root, line.first(&root.pos)?, &line.moves[1..]);
+        (first.len() > 2).then_some(Self {
+            first,
+            comparison: None,
             choice: 0,
             step: 0,
         })
     }
+
     pub fn line(&self) -> &[Frame] {
-        &self.branches[self.choice]
+        if self.choice == 1
+            && let Some(c) = &self.comparison
+        {
+            &c.alternative
+        } else {
+            &self.first
+        }
     }
     pub fn frame(&self) -> &Frame {
         &self.line()[self.step]
@@ -322,28 +444,17 @@ impl Lesson {
         let i = self.step;
         if i == 0 {
             return tr!(
-                "На доске позиция до хода. Выберите вариант и пройдите его по шагам.",
-                "The board shows the position before the move. Choose a line and step through it."
+                "Стрелка показывает первый ход. Пройдите вариант по шагам.",
+                "The arrow shows the first move. Step through the line."
             )
             .into();
         }
-        if i == 1
-            && let Some(reply) = self.line().get(2)
-        {
-            return tr_format!(
-                "Ответ {}. {}",
-                "Reply — {}. {}",
-                reply.san,
-                explain(&self.frame().pos, reply.played.unwrap(), false)
-            );
-        }
         let before = &self.line()[i - 1].pos;
-        let played = self.frame().played.unwrap();
         format!(
             "{} · {}. {}",
             side(before.turn()),
             self.frame().san,
-            explain(before, played, false)
+            plan::effect(self.line(), i)
         )
     }
 }
@@ -352,6 +463,106 @@ impl Lesson {
 mod tests {
     use super::*;
     use crate::engine::Line;
+    fn line(score: i32, moves: &str) -> Line {
+        Line {
+            score,
+            depth: 19,
+            moves: moves.split_whitespace().map(str::to_string).collect(),
+        }
+    }
+
+    fn four_knights() -> Game {
+        let mut game = Game::load(Record {
+            moves: "e2e4 e7e5 g1f3 g8f6 b1c3 b8c6 f1b5 a7a6 b5c6 d7c6 f3e5 f8d6"
+                .split_whitespace()
+                .map(str::to_string)
+                .collect(),
+            black: true,
+            ..Default::default()
+        });
+        game.frames[11].lines = vec![
+            line(-31, "f6e4 c3e4 d8d4 e1g1 d4e5"),
+            line(-135, "f8d6 e5c4 d6c5 d1e2 c8g4"),
+        ];
+        game.frames[12].lines.push(line(144, "e5f3 e8g8 e1g1 f8e8"));
+        game
+    }
+
+    #[test]
+    fn plan_connects_replies_to_three_moves_for_black() {
+        let g = four_knights();
+        let mut lesson = Lesson::new(&g, 12).unwrap();
+        lesson.choice = 1;
+        let plan = lesson.plan();
+        assert_eq!(
+            plan.iter().map(|s| s.index).collect::<Vec<_>>(),
+            vec![1, 3, 5]
+        );
+        assert!(plan[0].label.contains("6…Nxe4"));
+        assert!(plan[0].reason.contains("Qd4"));
+        assert!(plan[1].label.contains("Nxe4") && plan[1].label.contains("Qd4"));
+        assert!(plan[1].reason.contains("e4") && plan[1].reason.contains("e5"));
+        assert!(plan[2].label.contains("O-O") && plan[2].label.contains("Qxe5"));
+        assert!(plan[2].reason.contains("коня"));
+    }
+    #[test]
+    fn quiet_plan_explains_the_diagonal_a_pawn_opens_for_the_bishop() {
+        let mut g = Game::load(Record::default());
+        g.frames[0].lines.push(line(35, "e2e4 e7e5 g1f3 b8c6 f1b5"));
+        g.push(legal(&g.last().pos, "a2a3").unwrap());
+        g.frames[1].lines.push(line(60, "d7d5"));
+        let mut lesson = Lesson::new(&g, 1).unwrap();
+        lesson.choice = 1;
+        let plan = lesson.plan();
+        assert_eq!(plan.len(), 3);
+        assert!(plan[0].reason.contains("f1") && plan[0].reason.contains("b5"));
+        assert!(plan[1].reason.contains("e5"));
+        assert!(plan[2].reason.contains("c6"));
+    }
+    #[test]
+    fn comparison_replays_the_scored_reply() {
+        let g = four_knights();
+        let lesson = Lesson::new(&g, 12).unwrap();
+        assert!(feedback(&g.frames[11], &g.frames[12], 3).contains("Nc4"));
+        assert_eq!(lesson.first[2].san, "Nc4");
+        assert_eq!(
+            lesson.comparison.as_ref().unwrap().alternative[5].san,
+            "Qxe5"
+        );
+        assert_eq!(lesson.comparison.as_ref().unwrap().titles[0], "Bd6   -1.35");
+    }
+
+    #[test]
+    fn comparison_shows_where_the_sacrificed_knight_is_recovered() {
+        let g = four_knights();
+        let lesson = Lesson::new(&g, 12).unwrap();
+        for token in ["Bd6", "Nc4", "с e5", "Qd4", "e4", "e5", "Qxe5", "коня"] {
+            assert!(
+                lesson.comparison.as_ref().unwrap().contrast.contains(token),
+                "{}",
+                lesson.comparison.as_ref().unwrap().contrast
+            );
+        }
+    }
+
+    #[test]
+    fn hint_only_replays_legal_continuations() {
+        let mut f = Frame::new(Chess::default());
+        f.lines.push(line(35, "e2e4 e2e4"));
+        assert!(Lesson::from_hint(&f).is_none());
+        f.lines[0] = line(35, "e2e4 e7e5 e7e5");
+        let lesson = Lesson::from_hint(&f).unwrap();
+        assert_eq!(lesson.line().len(), 3);
+        assert_eq!(lesson.plan().len(), 1);
+        assert_eq!(f.pos, Chess::default());
+    }
+
+    #[test]
+    fn terminal_draw_has_no_continuation_even_if_a_stale_line_is_saved() {
+        let mut g = four_knights();
+        g.frames[12].ending = Some("Ничья".into());
+        assert_eq!(Lesson::new(&g, 12).unwrap().first.len(), 2);
+    }
     #[test]
     fn compares_development_for_black() {
         let mut g = Game::load(Record::default());
@@ -369,9 +580,23 @@ mod tests {
             moves: vec!["d2d4".into()],
         });
         let lesson = Lesson::new(&g, 2).unwrap();
-        assert!(lesson.contrast.contains("f8–a3"));
-        assert!(lesson.contrast.contains("для коня с g8"));
-        assert!(lesson.titles[0].contains("-1.12"));
+        assert!(
+            lesson
+                .comparison
+                .as_ref()
+                .unwrap()
+                .contrast
+                .contains("f8–a3")
+        );
+        assert!(
+            lesson
+                .comparison
+                .as_ref()
+                .unwrap()
+                .contrast
+                .contains("для коня с g8")
+        );
+        assert!(lesson.comparison.as_ref().unwrap().titles[0].contains("-1.12"));
     }
     #[test]
     fn distinguishes_mate_from_defensible_check() {
@@ -387,10 +612,21 @@ mod tests {
         g.frames[2].lines.push(line(-80, "b1c3 b8c6"));
         g.frames[3].lines.push(line(29999, "d8h4"));
         let lesson = Lesson::new(&g, 3).unwrap();
-        assert_eq!(lesson.grade, 5);
-        assert!(lesson.contrast.contains("g3"));
-        assert!(lesson.branches[0][2].pos.is_checkmate());
+        assert_eq!(lesson.comparison.as_ref().unwrap().grade, 5);
+        assert!(lesson.comparison.as_ref().unwrap().contrast.contains("g3"));
+        assert!(
+            lesson
+                .comparison
+                .as_ref()
+                .unwrap()
+                .contrast
+                .contains("Qh4#")
+        );
+        assert!(lesson.first[2].pos.is_checkmate());
         assert_eq!(g.len(), 3);
-        assert_eq!(lesson.branches[1][1].san, "Nc3")
+        assert_eq!(
+            lesson.comparison.as_ref().unwrap().alternative[1].san,
+            "Nc3"
+        )
     }
 }

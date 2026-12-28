@@ -71,6 +71,7 @@ enum Action {
     Level(usize),
     Flip,
     Hint,
+    Plan,
     Undo,
     Review(usize),
     Live,
@@ -653,6 +654,17 @@ impl Gambit {
                     }
                 }
             }
+            Action::Plan => {
+                if self.hint == 2
+                    && self.can_play()
+                    && self.puzzle.is_none()
+                    && !self.busy
+                    && let Some(plan) = lesson::Lesson::from_hint(self.frame())
+                {
+                    self.clear();
+                    self.lesson = Some(plan);
+                }
+            }
             Action::Proceed => {
                 if self.paused {
                     self.paused = false;
@@ -666,10 +678,14 @@ impl Gambit {
                 }
             }
             Action::Cancel => {
+                let return_to_hint = self.lesson.as_ref().is_some_and(|l| l.comparison.is_none());
                 if self.lesson.is_none() {
                     self.panel = Panel::Play;
                 }
-                self.clear()
+                self.clear();
+                if return_to_hint {
+                    self.hint = 2;
+                }
             }
             Action::Review(i) => {
                 let flight =

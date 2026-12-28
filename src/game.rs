@@ -266,17 +266,34 @@ impl Frame {
 
     // Compare candidates from the same search. A fresh search after the move
     // can shift the whole evaluation, especially after a longer hint search.
-    pub fn played_score(&self, next: &Frame) -> Option<i32> {
-        let after = -next.evaluation()?;
-        if next.ending.is_some() || after.abs() > 29000 {
-            return Some(after);
+    pub fn scored_line(&self, next: &Frame) -> Option<&Line> {
+        if next.ending.is_some() || next.evaluation()?.abs() > 29000 {
+            return None;
         }
         let best = self.lines.first()?;
-        let same_search = self
-            .lines
+        self.lines
             .iter()
-            .find(|line| line.depth == best.depth && line.first(&self.pos) == next.played);
-        Some(same_search.map_or(after, |l| l.score))
+            .find(|line| line.depth == best.depth && line.first(&self.pos) == next.played)
+    }
+
+    pub fn played_score(&self, next: &Frame) -> Option<i32> {
+        self.scored_line(next)
+            .map(|l| l.score)
+            .or_else(|| next.evaluation().map(|score| -score))
+    }
+
+    pub fn reply_line<'a>(&'a self, next: &'a Frame) -> &'a [String] {
+        if next.ending.is_some() {
+            &[]
+        } else if let Some(scored) = self.scored_line(next).filter(|l| l.moves.len() > 1) {
+            &scored.moves[1..]
+        } else {
+            next.lines.first().map_or(&[], |l| l.moves.as_slice())
+        }
+    }
+
+    pub fn reply_move(&self, next: &Frame) -> Option<Move> {
+        legal(&next.pos, self.reply_line(next).first()?)
     }
 
     pub fn move_note(&self, m: Move) -> String {
@@ -682,7 +699,7 @@ fn follow_up(next: &Chess, line: &Line, partial: bool) -> Option<String> {
     None
 }
 
-fn targets(next: &Chess, to: Square) -> Vec<Square> {
+pub(crate) fn targets(next: &Chess, to: Square) -> Vec<Square> {
     let board = next.board();
     let them = next.turn();
     let attacker = value(board.role_at(to).unwrap());
@@ -1034,15 +1051,22 @@ pub fn feedback(a: &Frame, b: &Frame, grade: usize) -> String {
         }
         return a.move_note(played);
     }
-    let Some(reply) = b.lines.first() else {
+    let Some(m) = a.reply_move(b) else {
+        if b.ending.is_none() {
+            return tr!(
+                "Продолжение недоступно. Сравните ход с первым вариантом тренера.",
+                "No continuation is available. Compare the move with the coach’s top choice."
+            )
+            .into();
+        }
         return tr!(
             "Этот ход приводит к ничьей. Сравните его с лучшим вариантом.",
             "This move leads to a draw. Compare it with the best line."
         )
         .into();
     };
-    let san = reply.san(&b.pos, 1);
-    if reply.score > 29000 && a.lines[0].score >= -29000 {
+    let san = SanPlus::from_move(b.pos.clone(), m);
+    if b.evaluation().is_some_and(|s| s > 29000) && a.lines[0].score >= -29000 {
         return tr_format!(
             "Теперь соперник может поставить мат. Первый ход — {san}. Проверьте, как перекрыть угрозу заранее.",
             "Your opponent can now force mate, starting with {san}. How could you have prevented this threat?"
@@ -1051,86 +1075,79 @@ pub fn feedback(a: &Frame, b: &Frame, grade: usize) -> String {
     if a.lines[0].score > 29000 {
         return tr!("Упущен форсированный мат. Сравните свой ход с лучшим и проверьте все ответы на шах.", "You missed a forced mate. Compare your move with the best one and check every reply to check.").into();
     }
-    if let Some(m) = reply.first(&b.pos) {
-        if let Some(r) = m.capture()
-            && !m.is_en_passant()
-        {
-            let victim = object(r);
-            let sq = dest(m);
-            if !attacked(&b.pos, sq, a.pos.turn()) {
-                return tr_format!(
-                    "После {san} соперник заберёт {victim} на {sq}. Эту фигуру никто не защищает.",
-                    "After {san}, your opponent takes {victim} on {sq}. No piece defends it."
-                );
-            }
-            if value(r) > value(m.role()) {
-                return tr_format!(
-                    "{san} выигрывает материал при размене. За {victim} на {sq} соперник отдаёт менее ценную фигуру.",
-                    "{san} wins material. Your opponent trades a less valuable piece for {victim} on {sq}."
-                );
-            }
-        }
-        if let Some(r) = m.capture() {
+    if let Some(r) = m.capture()
+        && !m.is_en_passant()
+    {
+        let victim = object(r);
+        let sq = dest(m);
+        if !attacked(&b.pos, sq, a.pos.turn()) {
             return tr_format!(
-                "После {san} соперник забирает {}. Перед ходом проверьте ответные взятия.",
-                "After {san}, your opponent takes {}. Check for recaptures before moving.",
-                object(r)
+                "После {san} соперник заберёт {victim} на {sq}. Эту фигуру никто не защищает.",
+                "After {san}, your opponent takes {victim} on {sq}. No piece defends it."
             );
         }
-        if a.pos == Chess::default() {
-            let why = match UciMove::from_standard(played).to_string().as_str() {
-                "f2f3" => tr!(
-                    "Пешка на f3 закрывает выход коню и открывает диагональ e1–h4 к королю.",
-                    "The pawn on f3 blocks the knight and opens the e1–h4 diagonal towards your king."
-                ),
-                "g2g4" => tr!(
-                    "Пешка далеко от центра, а на королевском фланге стало меньше защиты.",
-                    "The pawn is far from the center and your kingside has less protection."
-                ),
-                "a2a3" | "a2a4" | "h2h3" | "h2h4" => {
-                    tr!(
-                        "Крайняя пешка не борется за центр. Соперник может занять его первым.",
-                        "A rook pawn does little to control the center. Your opponent can take it first."
-                    )
-                }
-                "g1h3" | "b1a3" => {
-                    tr!(
-                        "На краю доски конь контролирует меньше полей, чем на c3 или f3.",
-                        "On the edge, your knight controls fewer squares than on c3 or f3."
-                    )
-                }
-                _ => "",
-            };
-            if !why.is_empty() {
-                return tr_format!(
-                    "{why} Сильный ответ — {san}.",
-                    "{why} A strong reply is {san}."
-                );
-            }
-        }
-        if let Some(best) = a.lines[0].first(&a.pos)
-            && let Some(r) = best.capture()
-            && !best.is_en_passant()
-            && !attacked(&a.pos, dest(best), b.pos.turn())
-        {
+        if value(r) > value(m.role()) {
             return tr_format!(
-                "Можно было взять незащищённую фигуру — {} на {}. Теперь у соперника есть {san}.",
-                "You could have taken an undefended piece — {} on {}. Now your opponent has {san}.",
-                object(r),
-                dest(best)
+                "{san} выигрывает материал при размене. За {victim} на {sq} соперник отдаёт менее ценную фигуру.",
+                "{san} wins material. Your opponent trades a less valuable piece for {victim} on {sq}."
             );
         }
+    }
+    if let Some(r) = m.capture() {
         return tr_format!(
-            "Сильный ответ — {san}. {}",
-            "A strong reply is {san}. {}",
-            explain(&b.pos, m, false)
+            "После {san} соперник забирает {}. Перед ходом проверьте ответные взятия.",
+            "After {san}, your opponent takes {}. Check for recaptures before moving.",
+            object(r)
         );
     }
-    tr!(
-        "Сравните ход с лучшим вариантом.",
-        "Compare your move with the best line."
+    if a.pos == Chess::default() {
+        let why = match UciMove::from_standard(played).to_string().as_str() {
+            "f2f3" => tr!(
+                "Пешка на f3 закрывает выход коню и открывает диагональ e1–h4 к королю.",
+                "The pawn on f3 blocks the knight and opens the e1–h4 diagonal towards your king."
+            ),
+            "g2g4" => tr!(
+                "Пешка далеко от центра, а на королевском фланге стало меньше защиты.",
+                "The pawn is far from the center and your kingside has less protection."
+            ),
+            "a2a3" | "a2a4" | "h2h3" | "h2h4" => {
+                tr!(
+                    "Крайняя пешка не борется за центр. Соперник может занять его первым.",
+                    "A rook pawn does little to control the center. Your opponent can take it first."
+                )
+            }
+            "g1h3" | "b1a3" => {
+                tr!(
+                    "На краю доски конь контролирует меньше полей, чем на c3 или f3.",
+                    "On the edge, your knight controls fewer squares than on c3 or f3."
+                )
+            }
+            _ => "",
+        };
+        if !why.is_empty() {
+            return tr_format!(
+                "{why} Сильный ответ — {san}.",
+                "{why} A strong reply is {san}."
+            );
+        }
+    }
+    if let Some(best) = a.lines[0].first(&a.pos)
+        && let Some(r) = best.capture()
+        && !best.is_en_passant()
+        && !attacked(&a.pos, dest(best), b.pos.turn())
+    {
+        return tr_format!(
+            "Можно было взять незащищённую фигуру — {} на {}. Теперь у соперника есть {san}.",
+            "You could have taken an undefended piece — {} on {}. Now your opponent has {san}.",
+            object(r),
+            dest(best)
+        );
+    }
+    tr_format!(
+        "Сильный ответ — {san}. {}",
+        "A strong reply is {san}. {}",
+        explain(&b.pos, m, false)
     )
-    .into()
 }
 
 #[cfg(test)]

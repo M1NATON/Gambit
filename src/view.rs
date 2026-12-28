@@ -352,7 +352,9 @@ impl Gambit {
             }
             return f.lines.first()?.first(&f.pos);
         }
-        if self.analysis || self.paused {
+        if self.paused && !self.analysis {
+            self.game.frames[self.index.checked_sub(1)?].reply_move(f)
+        } else if self.analysis {
             f.lines.get(self.variation)?.first(&f.pos)
         } else {
             None
@@ -665,11 +667,9 @@ impl Gambit {
         if let Some(anim) = flight {
             grid = grid.child(anim.draw(self.flipped, unit, &self.pieces))
         } else if let Some(m) = self.candidate() {
-            let color = if self
-                .lesson
-                .as_ref()
-                .map_or(self.paused, |l| l.choice == 0 && l.grade >= 3)
-            {
+            let color = if self.lesson.as_ref().map_or(self.paused, |l| {
+                l.choice == 0 && l.comparison.as_ref().is_some_and(|c| c.grade >= 3)
+            }) {
                 cx.theme().danger.opacity(0.9)
             } else {
                 theme::arrow()
@@ -1015,6 +1015,25 @@ impl Gambit {
                 Action::Retry,
                 cx,
             ));
+        }
+        if self.hint == 2
+            && self.puzzle.is_none()
+            && !self.busy
+            && self.table.as_ref().and_then(|t| t.best).is_none()
+            && self.can_play()
+            && lesson::Lesson::from_hint(self.frame()).is_some()
+        {
+            card = card.child(
+                btn(
+                    "plan",
+                    tr!("Разобрать план", "Explore the plan"),
+                    Action::Plan,
+                    cx,
+                )
+                .icon(icon("move-right"))
+                .h_9()
+                .text_color(cx.theme().primary),
+            );
         }
         let comparison = self.castle_note.is_none()
             && self.puzzle.is_none()
