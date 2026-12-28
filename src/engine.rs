@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use shakmaty::{Chess, Move, san::SanPlus, uci::UciMove};
+use shakmaty::{Chess, Move, Position, san::SanPlus, uci::UciMove};
 use std::{
     io::{BufRead, BufReader, Write},
     path::PathBuf,
@@ -21,17 +21,31 @@ pub fn legal(pos: &Chess, uci: &str) -> Option<Move> {
     uci.parse::<UciMove>().ok()?.to_move(pos).ok()
 }
 impl Line {
+    pub fn numbered(&self, pos: &Chess, count: usize) -> String {
+        self.format_moves(pos, count, true)
+    }
     pub fn first(&self, pos: &Chess) -> Option<Move> {
         legal(pos, self.moves.first()?)
     }
     pub fn san(&self, pos: &Chess, count: usize) -> String {
+        self.format_moves(pos, count, false)
+    }
+    fn format_moves(&self, pos: &Chess, count: usize, numbered: bool) -> String {
         let mut p = pos.clone();
         let mut out = vec![];
         for uci in self.moves.iter().take(count) {
             let Some(m) = legal(&p, uci) else { break };
-            out.push(SanPlus::from_move_and_play_unchecked(&mut p, m).to_string());
+            let prefix = if numbered && p.turn().is_white() {
+                format!("{}.", p.fullmoves())
+            } else if numbered && out.is_empty() {
+                format!("{}…", p.fullmoves())
+            } else {
+                String::new()
+            };
+            let san = SanPlus::from_move_and_play_unchecked(&mut p, m);
+            out.push(format!("{prefix}{san}"));
         }
-        out.join("  ")
+        out.join(if numbered { " " } else { "  " })
     }
 }
 pub fn score(cp: i32) -> String {
@@ -148,6 +162,9 @@ impl Settings {
             320
         }
     }
+    pub fn hint_millis(self) -> u32 {
+        if self.time == 0 { 2000 } else { self.time }
+    }
 }
 struct Engine {
     config: Settings,
@@ -251,41 +268,45 @@ impl Engine {
     }
     fn search(&mut self, position: &str, ms: u32) -> Result<Vec<Line>> {
         self.begin(position, ms, None)?;
-        // Keep the most recent complete iteration, never mix principal variations at different depths.
-        let mut lines = Vec::new();
-        let mut last = Vec::new();
+        Self::read_analysis(|| self.read())
+    }
+    fn read_analysis(mut read: impl FnMut() -> Result<String>) -> Result<Vec<Line>> {
+        // Stockfish may print a new PV1 followed by older PVs when time expires.
+        // Prefer a complete batch (up to three legal moves), then greater depth.
+        let mut batch: Vec<Line> = Vec::new();
+        let mut complete: Vec<Line> = Vec::new();
         loop {
-            let s = self.read()?;
-            if let Some((ix, line)) = parse(&s) {
-                if ix == 1 && !lines.is_empty() {
-                    if lines.len() >= last.len() {
-                        last = std::mem::take(&mut lines)
-                    } else {
-                        lines.clear()
-                    }
+            let s = read()?;
+            let done = s.starts_with("bestmove ");
+            if done || s.contains(" multipv 1 ") {
+                if !batch.is_empty()
+                    && (batch.len() > complete.len()
+                        || (batch.len() == complete.len() && batch[0].depth >= complete[0].depth))
+                {
+                    std::mem::swap(&mut complete, &mut batch);
                 }
-                if ix == lines.len() + 1 {
-                    lines.push(line);
-                }
+                batch.clear();
             }
-            if let Some(best) = s
-                .strip_prefix("bestmove ")
-                .and_then(|v| v.split_whitespace().next())
-            {
-                if last.len() > lines.len() && last.iter().any(|l| l.moves[0] == best) {
-                    lines = last
-                }
+            if done {
                 ensure!(
-                    !lines.is_empty(),
+                    !complete.is_empty(),
                     tr!(
                         "Stockfish не вернул оценку",
                         "Stockfish returned no evaluation"
                     )
                 );
-                if let Some(i) = lines.iter().position(|l| l.moves[0] == best) {
-                    lines.swap(0, i)
-                }
-                return Ok(lines);
+                // bestmove can refer to an unfinished iteration. Do not assign
+                // that move the top rank with an old or bounded evaluation.
+                complete.sort_by_key(|l| std::cmp::Reverse(l.score));
+                return Ok(complete);
+            }
+            if let Some((ix, line)) = parse(&s)
+                && ix == batch.len() + 1
+                && batch
+                    .iter()
+                    .all(|l| l.depth == line.depth && l.moves[0] != line.moves[0])
+            {
+                batch.push(line);
             }
         }
     }
@@ -341,6 +362,63 @@ pub fn worker() -> (mpsc::Sender<Query>, async_channel::Receiver<Reply>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn auto_hint_gets_extra_time_but_respects_manual_limits() {
+        let mut settings = Settings::default();
+        assert!(settings.hint_millis() > settings.millis(true));
+        settings.time = 150;
+        assert_eq!(settings.hint_millis(), 150);
+    }
+    fn replay(data: &str) -> Vec<Line> {
+        let mut lines = data.lines();
+        Engine::read_analysis(|| Ok(lines.next().unwrap().to_string())).unwrap()
+    }
+    #[test]
+    fn interrupted_iteration_keeps_last_complete_ranking() {
+        let lines = replay(
+            "info depth 15 multipv 1 score cp 40 pv e2e4
+info depth 15 multipv 2 score cp 20 pv d2d4
+info depth 15 multipv 3 score cp 10 pv g1f3
+info depth 16 multipv 1 score cp 18 pv d2d4
+info depth 15 multipv 2 score cp 40 pv e2e4
+info depth 15 multipv 3 score cp 10 pv g1f3
+bestmove d2d4",
+        );
+        assert_eq!(lines.len(), 3);
+        assert!(lines.iter().all(|l| l.depth == 15));
+        assert_eq!(lines[0].moves[0], "e2e4");
+    }
+    #[test]
+    fn bound_cannot_replace_the_best_evaluated_line() {
+        let lines = replay(
+            "info depth 10 multipv 1 score cp 55 pv e2e4
+info depth 10 multipv 2 score cp 10 pv d2d4
+info depth 11 multipv 1 score cp 56 lowerbound pv d2d4
+bestmove d2d4",
+        );
+        assert_eq!(lines[0].moves[0], "e2e4");
+        assert_eq!(lines.len(), 2);
+    }
+    #[test]
+    fn same_depth_scores_rank_moves_and_preserve_ties() {
+        let lines = replay(
+            "info depth 15 multipv 1 score cp -32 pv c7c5
+info depth 15 multipv 2 score cp -29 pv e7e5
+info depth 15 multipv 3 score cp -29 pv e7e6
+bestmove c7c5",
+        );
+        assert_eq!(lines[0].moves[0], "e7e5");
+        assert_eq!(lines[1].moves[0], "e7e6");
+    }
+    #[test]
+    fn forced_move_uses_latest_depth() {
+        let lines = replay(
+            "info depth 10 multipv 1 score cp 10 pv e2e4
+info depth 11 multipv 1 score cp 15 pv e2e4
+bestmove e2e4",
+        );
+        assert_eq!(lines[0].depth, 11);
+    }
     #[test]
     fn safely_bound_resources() {
         let s = Settings {

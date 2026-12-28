@@ -87,7 +87,7 @@ impl Gambit {
                     ),
             );
         }
-        pane.child(dim(tr!("Авто даёт 320 мс на поиск, на «Мастере» 740 мс. Глубина без ограничения. В задачах всегда 120 мс.","Auto allows 320 ms per search or 740 ms on Master, with no depth cap. Puzzles always use 120 ms."),cx))
+        pane.child(dim(tr!("Авто даёт 2 с на подсказку и 320 мс на обычный расчёт (740 мс на «Мастере»). В задачах всегда 120 мс.","Auto allows 2 s for hints and 320 ms for regular searches (740 ms on Master). Puzzles always use 120 ms."),cx))
       .child(spacer())
       .child(row().gap_2()
         .child(btn("reset-config",tr!("Сбросить","Reset"),Action::Configure(Default::default()),cx).h_10().flex_1())

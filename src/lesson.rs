@@ -289,10 +289,7 @@ impl Lesson {
             format!("{}   {}", played.san, score(after)),
             format!("{}   {}", second[1].san, score(alt.score)),
         ];
-        let notes = [
-            feedback(root, played, grade),
-            explain(&root.pos, best, false),
-        ];
+        let notes = [feedback(root, played, grade), root.move_note(best)];
         Some(Self {
             ply: i,
             grade,

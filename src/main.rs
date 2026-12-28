@@ -139,6 +139,7 @@ struct Gambit {
     config: engine::Settings,
     engine: Sender<engine::Query>,
     revision: u64,
+    analysis_ms: u32,
     paused: bool,
     busy: bool,
     error: Option<String>,
@@ -202,6 +203,7 @@ impl Gambit {
             wrong: false,
             engine,
             revision: 0,
+            analysis_ms: 0,
             paused: false,
             busy: false,
             error: None,
@@ -263,6 +265,7 @@ impl Gambit {
             None
         };
         self.revision += 1;
+        self.analysis_ms = 0;
         self.paused = false;
         self.error = None;
         self.busy = false;
@@ -270,11 +273,17 @@ impl Gambit {
         if self.frame().ending.is_some() {
             return;
         }
-        if self.frame().lines.is_empty() {
+        if self.frame().lines.is_empty() || self.needs_hint_search() {
             self.request_search(None);
         } else {
             self.reply_later(cx)
         }
+    }
+    fn needs_hint_search(&self) -> bool {
+        self.hint > 0
+            && self.puzzle.is_none()
+            && self.table.as_ref().and_then(|p| p.best).is_none()
+            && self.analysis_ms < self.library.engine.hint_millis()
     }
     fn request_search(&mut self, elo: Option<u16>) {
         let position = if let Some(n) = self.puzzle {
@@ -295,9 +304,14 @@ impl Gambit {
         let ms = if self.puzzle.is_some() {
             config.depth = 0;
             120
+        } else if self.hint > 0 && elo.is_none() {
+            config.hint_millis()
         } else {
             config.millis(self.game.strength() == 3)
         };
+        if elo.is_none() {
+            self.analysis_ms = ms;
+        }
         self.busy = true;
         if self
             .engine
@@ -624,7 +638,14 @@ impl Gambit {
                     }
                     self.register_help();
                     self.hint = (self.hint + 1) % 3;
-                    self.wrong = false
+                    self.wrong = false;
+                    self.castle_note = None;
+                    if self.needs_hint_search() {
+                        // Ignore a pending quick evaluation, even on the same board.
+                        self.revision += 1;
+                        self.error = None;
+                        self.request_search(None);
+                    }
                 }
             }
             Action::Proceed => {

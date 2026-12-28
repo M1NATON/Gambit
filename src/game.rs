@@ -248,6 +248,101 @@ pub struct Frame {
     pub ending: Option<String>,
 }
 impl Frame {
+    pub fn move_note(&self, m: Move) -> String {
+        if self.lines.first().and_then(|l| l.first(&self.pos)) == Some(m) {
+            self.hint_text(false)
+        } else {
+            explain(&self.pos, m, false)
+        }
+    }
+
+    pub fn hint_text(&self, partial: bool) -> String {
+        let line = &self.lines[0];
+        let pos = &self.pos;
+        let m = line.first(pos).unwrap();
+        let mut next = pos.clone();
+        next.play_unchecked(m);
+        if next.is_checkmate() {
+            return explain(pos, m, partial);
+        }
+        if line.score < -29000 {
+            if partial {
+                return tr!(
+                    "У соперника есть форсированный мат. Найдите самое упорное сопротивление.",
+                    "Your opponent has a forced mate. Look for the most resilient defense."
+                )
+                .into();
+            }
+            return tr_format!(
+                "При точной игре соперник ставит мат за {}. Вариант — {}.",
+                "With best play your opponent mates in {}. One line is {}.",
+                mate_distance(MATE + line.score),
+                line.numbered(pos, 4)
+            );
+        }
+        if line.score > 29000 {
+            let distance = mate_distance(MATE - line.score);
+            if partial {
+                return tr_format!(
+                    "Можно поставить мат за {distance}. Проверьте все ответы соперника.",
+                    "You can force mate in {distance}. Check every defense."
+                );
+            }
+            return tr_format!(
+                "Мат за {distance} при точной игре. Вариант — {}.",
+                "Mate in {distance} with best play. One line is {}.",
+                line.numbered(pos, 5)
+            );
+        }
+        if pos.legal_moves().len() == 1 {
+            return if partial {
+                tr!(
+                    "Есть только один допустимый ход. Найдите его.",
+                    "Only one move is legal. Can you find it?"
+                )
+                .into()
+            } else {
+                tr_format!(
+                    "Единственный допустимый ход. {}",
+                    "The only legal move. {}",
+                    explain(pos, m, false)
+                )
+            };
+        }
+        if !pos.is_check() {
+            // Look for immediate threats even if all three engine lines defend.
+            if let Ok(their_turn) = pos.clone().swap_turn()
+                && let Some(threat) = mate_in_one(&their_turn)
+                && mate_in_one(&next).is_none()
+            {
+                let target = dest(threat);
+                if partial {
+                    return tr_format!(
+                        "Соперник грозит матом на {target}. Как сорвать эту атаку?",
+                        "Your opponent threatens mate on {target}. How can you prevent it?"
+                    );
+                }
+                let san = SanPlus::from_move(their_turn, threat);
+                if let Some(from) = threat.from()
+                    && shakmaty::attacks::between(from, target).contains(dest(m))
+                {
+                    return tr_format!(
+                        "Ход на {} перекрывает линию {from}–{target} и снимает угрозу мата {san}.",
+                        "Moving to {} blocks the {from}–{target} line and stops the mate threat {san}.",
+                        dest(m)
+                    );
+                }
+                return tr_format!(
+                    "Соперник грозил матом — {san}. Этот ход исключает мат в один ход.",
+                    "Your opponent threatened {san}. This move rules out mate in one."
+                );
+            }
+            if let Some(text) = follow_up(&next, line, partial) {
+                return text;
+            }
+        }
+        explain(pos, m, partial)
+    }
     pub fn new(pos: Chess) -> Self {
         Self {
             pos,
@@ -476,6 +571,82 @@ fn attacked(pos: &Chess, square: Square, by: Color) -> bool {
         .any()
 }
 
+fn mate_distance(n: i32) -> String {
+    if crate::locale::english() {
+        return n.to_string();
+    }
+    let word = match (n % 100, n % 10) {
+        (11..=14, _) => "ходов",
+        (_, 1) => "ход",
+        (_, 2..=4) => "хода",
+        _ => "ходов",
+    };
+    format!("{n} {word}")
+}
+
+pub fn mate_in_one(pos: &Chess) -> Option<Move> {
+    pos.legal_moves().into_iter().find(|&m| {
+        let mut next = pos.clone();
+        next.play_unchecked(m);
+        next.is_checkmate()
+    })
+}
+
+// Describe a tactic in the actual continuation, including the opponent's reply.
+fn follow_up(next: &Chess, line: &Line, partial: bool) -> Option<String> {
+    let reply = legal(next, line.moves.get(1)?)?;
+    let mut after = next.clone();
+    let san = SanPlus::from_move_and_play_unchecked(&mut after, reply);
+    let plan = legal(&after, line.moves.get(2)?)?;
+    let mut end = after.clone();
+    let continuation = SanPlus::from_move_and_play_unchecked(&mut end, plan);
+    let to = dest(plan);
+    let targets = targets(&end, to);
+    if targets.len() >= 2 && !plan.is_castle() && !end.is_checkmate() {
+        return Some(if partial {
+            tr!(
+                "Посчитайте на ход дальше. После ответа соперника ищите двойное нападение.",
+                "Look one move ahead. Can you set up a double attack after the reply?"
+            )
+            .into()
+        } else {
+            tr_format!(
+                "На {san} есть {continuation}. С {to} вы атакуете {} на {} и {} на {}.",
+                "Meet {san} with {continuation}. From {to} you attack {} on {} and {} on {}.",
+                object(end.board().role_at(targets[0])?),
+                targets[0],
+                object(end.board().role_at(targets[1])?),
+                targets[1]
+            )
+        });
+    }
+    if reply.is_capture() && plan.is_capture() && dest(reply) == to {
+        return Some(if partial {
+            tr_format!(
+                "Просчитайте размен на {to}. Чем вы сможете взять в ответ?",
+                "Calculate the exchange on {to}. What can you recapture with?"
+            )
+        } else {
+            tr_format!(
+                "Если соперник сыграет {san}, ответьте {continuation} и заберите {} на {to}.",
+                "If your opponent plays {san}, reply with {continuation} to take {} on {to}.",
+                object(plan.capture()?)
+            )
+        });
+    }
+    None
+}
+
+fn targets(next: &Chess, to: Square) -> Vec<Square> {
+    let board = next.board();
+    let them = next.turn();
+    let attacker = value(board.role_at(to).unwrap());
+    (board.attacks_from(to) & board.by_color(them))
+        .into_iter()
+        .filter(|&sq| value(board.role_at(sq).unwrap()) > attacker || !attacked(next, sq, them))
+        .collect()
+}
+
 pub fn explain(pos: &Chess, m: Move, hint: bool) -> String {
     let mut next = pos.clone();
     next.play_unchecked(m);
@@ -489,12 +660,7 @@ pub fn explain(pos: &Chess, m: Move, hint: bool) -> String {
     };
     let board = next.board();
     let reach = board.attacks_from(to);
-    let targets = (reach & board.by_color(!us))
-        .into_iter()
-        .filter(|&sq| {
-            value(board.role_at(sq).unwrap()) > value(m.role()) || !attacked(&next, sq, !us)
-        })
-        .collect::<Vec<_>>();
+    let targets = targets(&next, to);
     let center = [Square::D4, Square::D5, Square::E4, Square::E5]
         .into_iter()
         .filter(|s| reach.contains(*s))
@@ -534,14 +700,41 @@ pub fn explain(pos: &Chess, m: Move, hint: bool) -> String {
         );
     }
     if pos.is_check() {
+        if let Some(checker) = pos.checkers().first() {
+            if m.is_capture() && !next.board().by_color(!us).contains(checker) {
+                return answer(
+                    tr!(
+                        "Можно ли взять фигуру, которая даёт шах?",
+                        "Can you capture the checking piece?"
+                    ),
+                    tr_format!(
+                        "{name} с {from} берёт {} и снимает шах.",
+                        "The {name} from {from} captures {} to get out of check.",
+                        object(m.capture().unwrap())
+                    ),
+                );
+            }
+            if m.role() != Role::King {
+                return answer(
+                    &tr_format!(
+                        "Шах с {checker}. Чем можно закрыть линию атаки?",
+                        "Check from {checker}. How can you block the attack?"
+                    ),
+                    tr_format!(
+                        "{name} на {to} перекрывает линию шаха с {checker}.",
+                        "The {name} on {to} blocks the check from {checker}."
+                    ),
+                );
+            }
+        }
         return answer(
             tr!(
-                "Сначала выйдите из-под шаха. Можно взять атакующую фигуру, закрыться или отойти.",
-                "Get out of check first. Capture the attacker, block the check or move the king."
+                "Куда король может уйти из-под шаха?",
+                "Where can the king escape the check?"
             ),
             tr_format!(
-                "{name} с {from} снимает шах. Теперь проверьте, остались ли у соперника другие угрозы.",
-                "The {name} from {from} resolves the check. Look for any remaining threats."
+                "Король уходит из-под шаха на {to}.",
+                "The king escapes check on {to}."
             ),
         );
     }
@@ -737,7 +930,7 @@ pub fn feedback(a: &Frame, b: &Frame, grade: usize) -> String {
         {
             return draw.clone();
         }
-        return explain(&a.pos, played, false);
+        return a.move_note(played);
     }
     let Some(reply) = b.lines.first() else {
         return tr!(
@@ -841,6 +1034,71 @@ pub fn feedback(a: &Frame, b: &Frame, grade: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn example(moves: &str, pv: &str, score: i32) -> Frame {
+        let mut game = Game::load(Record {
+            moves: moves.split_whitespace().map(str::to_string).collect(),
+            ..Default::default()
+        });
+        let mut frame = game.frames.pop().unwrap();
+        frame.lines.push(Line {
+            depth: 20,
+            score,
+            moves: pv.split_whitespace().map(str::to_string).collect(),
+        });
+        frame
+    }
+    #[test]
+    fn hint_explains_the_tactic_after_a_recapture() {
+        let f = example(
+            "e2e4 e7e5 g1f3 g8f6 b1c3 b8c6 f1b5 a7a6 b5c6 d7c6 f3e5",
+            "f6e4 c3e4 d8d4 e1g1 d4e5",
+            -31,
+        );
+        let idea = f.hint_text(true);
+        assert!(!idea.contains("Nxe4"));
+        assert!(idea.contains("двойн"));
+        let detail = f.hint_text(false);
+        assert!(detail.contains("Nxe4") && detail.contains("Qd4"));
+        assert!(detail.contains("e4") && detail.contains("e5"));
+        let mut played = Frame::new(f.pos.clone());
+        played.played = legal(&f.pos, "f6e4");
+        played.pos.play_unchecked(played.played.unwrap());
+        assert!(feedback(&f, &played, 0).contains("Qd4"));
+        assert_eq!(
+            f.lines[0].numbered(&f.pos, 5),
+            "6…Nxe4 7.Nxe4 Qd4 8.O-O Qxe5"
+        );
+    }
+    #[test]
+    fn hint_warns_about_a_real_mating_reply_without_giving_away_the_defense() {
+        let f = example("e2e4 e7e5 f1c4 b8c6 d1h5", "g7g6 h5f3 g8f6", 12);
+        let idea = f.hint_text(true);
+        assert!(idea.contains("f7") && !idea.contains("g6"));
+        assert!(f.hint_text(false).contains("Qxf7#"));
+        assert!(f.hint_text(false).contains("h5"));
+        let f = example("e2e4 e7e5 b1c3 b8c6 d1h5", "g7g6 h5f3 g8f6", 12);
+        assert!(!f.hint_text(false).contains("Qxf7#"));
+    }
+    #[test]
+    fn checkmate_in_a_tablebase_is_explained_as_mate() {
+        let pos = fen(puzzles()[1].1);
+        let tb = crate::endgame::probe(&pos).unwrap();
+        assert!(tb.advice(&pos, true).contains("Мат!"));
+    }
+    #[test]
+    fn losing_mate_is_not_presented_as_a_rescue() {
+        let f = example("f2f3 e7e5 g2g4", "d8h4", MATE - 1);
+        assert!(f.hint_text(false).contains("Мат!"));
+        let f = example("f2f3 e7e5", "g2g4 d8h4", -MATE + 1);
+        assert!(f.hint_text(false).contains("соперник"));
+        assert!(f.hint_text(false).contains("Qh4#"));
+    }
+    #[test]
+    fn hint_names_the_legal_response_to_check() {
+        let f = example("e2e4 d7d5 f1b5", "c7c6 b5e2", 0);
+        assert!(f.hint_text(true).contains("закры"));
+        assert!(f.hint_text(false).contains("b5"));
+    }
     #[test]
     fn special_moves_and_castle_target() {
         let c = fen("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1");

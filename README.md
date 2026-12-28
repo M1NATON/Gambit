@@ -24,7 +24,7 @@ Choose **English** or **Русский** on the welcome screen or in Settings. E
 ## Practice
 
 - **Play** at a target Elo, use four presets, choose adaptive play or share the board locally.
-- **Ask for a hint** to get an idea first. Ask again for the move and an arrow.
+- **Ask for a hint** to get an idea first. Ask again for the move, an arrow and a sample continuation. Auto time gives the coach up to two seconds per hint at every difficulty.
 - **Compare lines** to see a tactical consequence, then replay from the position.
 - **Review** completed games, revisit mistakes, practice mate in one and export PGN.
 - **Study endgames** with local Syzygy tables, a draw counter and draw offers.

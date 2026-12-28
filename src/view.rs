@@ -342,7 +342,13 @@ impl Gambit {
         {
             return Some(m);
         }
-        if self.hint == 2 || self.analysis || self.paused {
+        if self.hint == 2 {
+            if self.busy || self.error.is_some() {
+                return None;
+            }
+            return f.lines.first()?.first(&f.pos);
+        }
+        if self.analysis || self.paused {
             f.lines.get(self.variation)?.first(&f.pos)
         } else {
             None
@@ -802,7 +808,12 @@ impl Gambit {
         {
             let show = self.hint == 2;
             let title = if show {
-                format!("Syzygy  ·  {} → {}", m.from().unwrap(), dest(m))
+                format!(
+                    "Syzygy  ·  {} → {}  ·  {}",
+                    m.from().unwrap(),
+                    dest(m),
+                    shakmaty::san::SanPlus::from_move(f.pos.clone(), m)
+                )
             } else {
                 tr!("План на эндшпиль", "Endgame plan").to_owned()
             };
@@ -811,8 +822,11 @@ impl Gambit {
                 .child(tb.advice(&f.pos, show));
         }
         if self.hint > 0 {
-            let Some(l) = f.lines.first() else {
-                return block.child(tr!("Ищу сильный ход…", "Looking for a strong move…"));
+            let Some(l) = f.lines.first().filter(|_| !self.busy) else {
+                return block.child(tr!(
+                    "Проверяю ход и ответы соперника…",
+                    "Checking the move and possible replies…"
+                ));
             };
             let m = l.first(&f.pos).unwrap();
             let partial = self.hint == 1;
@@ -826,9 +840,16 @@ impl Gambit {
                     l.san(&f.pos, 1)
                 )
             };
-            return block
+            block = block
                 .child(label(title).text_color(cx.theme().primary))
-                .child(explain(&f.pos, m, partial));
+                .child(f.hint_text(partial));
+            if !partial && l.moves.len() > 1 && l.score.abs() <= 29000 {
+                block = block.child(dim(
+                    tr_format!("Вариант  ·  {}", "Line  ·  {}", l.numbered(&f.pos, 5)),
+                    cx,
+                ));
+            }
+            return block;
         }
         if self.puzzle.is_some() {
             return block.child(tr!(

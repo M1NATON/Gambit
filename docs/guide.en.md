@@ -29,6 +29,8 @@ Under **Settings → Engine**, choose 1–16 threads (up to your available proce
 
 The bot uses the same Stockfish 19 engine at every level. Beginner, Casual and Advanced allow progressively fewer weak moves. By default, Master takes the first line and gets 740 ms instead of 320 ms. Puzzles use 120 ms. Two CPU threads, 64 MiB of hash and three candidate lines keep analysis lightweight. The app estimates a training range from unassisted decisions. Hints, retries and forced moves are excluded.
 
+With Auto time, the first hint in a position gives Stockfish up to two seconds at every opponent level. Manual time and depth limits still apply. The coach reuses a search that already had the same time budget and uses Syzygy for covered endings. It checks for mate threats, checks, exchanges and double attacks. **Show move** reveals the arrow and a sample continuation when available. In **6…Nxe4 7.Nxe4 Qd4**, Black moves first. Your opponent may choose a different reply.
+
 **½ Draw** opens a proposal. A half-move is a turn by either side. A pawn move or capture resets the 100-half-move counter. The app ends games automatically on stalemate, insufficient material, threefold repetition and the 50-move limit. A drawn tablebase position still requires accurate play. Syzygy covers three or four pieces including kings without castling rights. Outside the tables, the bot looks for at least 40 half-moves, six scores within ±0.25 and eight half-moves without a pawn move or capture.
 
 ## Shortcuts and backup

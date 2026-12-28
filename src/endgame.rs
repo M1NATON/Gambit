@@ -1,4 +1,4 @@
-use crate::game::{Game, dest, side};
+use crate::game::{Game, dest, explain, mate_in_one, side};
 use shakmaty::{Chess, Color, Move, Position, Role};
 use shakmaty_syzygy::{AmbiguousWdl as W, Tablebase};
 use std::sync::OnceLock;
@@ -57,7 +57,8 @@ pub fn probe(pos: &Chess) -> Option<Probe> {
         return None;
     }
     let result = verdict(pos)?;
-    let mut best = tables().best_move(pos).ok().flatten().map(|(m, _)| m);
+    let mut best =
+        mate_in_one(pos).or_else(|| tables().best_move(pos).ok().flatten().map(|(m, _)| m));
     let mut holds = 0;
     if result == Verdict::Draw {
         let mut safe = Vec::new();
@@ -89,6 +90,13 @@ impl Probe {
         }
     }
     pub fn advice(&self, pos: &Chess, show: bool) -> String {
+        if let Some(m) = self.best {
+            let mut next = pos.clone();
+            next.play_unchecked(m);
+            if next.is_checkmate() {
+                return explain(pos, m, !show);
+            }
+        }
         let board = pos.board();
         let us = pos.turn();
         let goal = match self.result {
