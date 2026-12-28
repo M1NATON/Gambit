@@ -6,6 +6,10 @@
 4. After a mistake, compare the move you played with the coach’s line. Step forward until you see what changed. Which piece is now attacked or undefended? Use **Undo** to retry.
 5. For castling, select the king and then its destination or rook. The king and rook must retain castling rights, the path must be clear and the king cannot start, pass or finish in check.
 
+## Playing without coaching
+
+Choose **New game → Computer → No coach**. During a game, click the level beside Stockfish, select **No coach** and click **Apply**. The choice is saved with the game. This hides coaching, arrows, scores and the evaluation bar, disables H and skips mistake pauses. Review and the game summary are still available on request. The engine continues to calculate in the background for the opponent, adaptive play and statistics. A move made before the calculation finishes may have no score.
+
 ## Around the board
 
 | Control | What it does |
@@ -18,6 +22,8 @@
 | Statistics | Filter computer games by color, review mistakes and track progress. |
 | Puzzles | Find mate in one. |
 | Settings | Change language, colors, animation, legal move dots and evaluation. Reopen **Getting started**. |
+
+The coach card scores moves from the mover’s perspective. When available, it compares moves from the same search at equal depth. Moves within 0.10 pawns of the top score can share the best grade. This tolerance does not apply to mate or tablebase scores. If your move was outside the candidate lines, the coach uses the evaluation after it. Casual and Advanced select from evaluated lines. The coach distinguishes the actual reply from the engine’s top choice.
 
 ## Strength and endings
 

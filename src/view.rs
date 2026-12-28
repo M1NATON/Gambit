@@ -162,6 +162,10 @@ fn arrow(m: Move, flip: bool, unit: f32, color: Hsla) -> impl IntoElement {
     .inset_0()
 }
 impl Gambit {
+    fn show_coach(&self) -> bool {
+        self.analysis || self.lesson.is_some() || self.game.settings.coached()
+    }
+
     fn header(&self, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let mode = if self.panel == Panel::Stats {
             4
@@ -402,7 +406,10 @@ impl Gambit {
             r = r.child(
                 btn("difficulty", name, Action::Panel(Panel::Difficulty), cx)
                     .when(mode == AUTO, |b| b.icon(icon("brain-circuit")))
-                    .tooltip(tr!("Изменить силу соперника", "Change opponent strength"))
+                    .tooltip(tr!(
+                        "Сила соперника и тренер",
+                        "Opponent strength and coaching"
+                    ))
                     .h_8()
                     .ml_1()
                     .px_3()
@@ -632,6 +639,7 @@ impl Gambit {
                     )
                 }
                 if self.puzzle.is_none()
+                    && self.show_coach()
                     && self.lesson.is_none()
                     && flight.is_none()
                     && f.played.is_some_and(|m| dest(m) == s)
@@ -677,7 +685,11 @@ impl Gambit {
             Color::White
         };
         let mut board = row().gap_3();
-        if !self.library.hide_eval && self.puzzle.is_none() && self.lesson.is_none() {
+        if self.show_coach()
+            && !self.library.hide_eval
+            && self.puzzle.is_none()
+            && self.lesson.is_none()
+        {
             let white = self.meter.value;
             let indicator = col()
                 .h(px(unit * 8.))
@@ -745,8 +757,10 @@ impl Render for Gambit {
         } else {
             self.panel as usize
         };
+        let compact = height < 760.
+            || (height < 850. && matches!(self.panel, Panel::Setup | Panel::Difficulty));
         let sidebar = motion::reveal(
-            self.sidebar(height < 760., cx),
+            self.sidebar(compact, cx),
             ("panel", section),
             animate && self.panel != Panel::Report,
         );
@@ -849,6 +863,19 @@ impl Gambit {
                     cx,
                 ));
             }
+            if !partial
+                && self.puzzle.is_none()
+                && let Some(other) = f.close_alternative()
+            {
+                block = block.child(dim(
+                    tr_format!(
+                        "Близкий вариант — {}",
+                        "Similar option — {}",
+                        other.san(&f.pos, 1)
+                    ),
+                    cx,
+                ));
+            }
             return block;
         }
         if self.puzzle.is_some() {
@@ -858,6 +885,9 @@ impl Gambit {
             ));
         }
         let i = self.review_ix();
+        if self.live() && self.index == 1 && !self.game.settings.two && self.game.settings.black {
+            return block.child(reply_feedback(&self.game.frames[0], f));
+        }
         if self.live()
             && let Some(title) = self.game.result()
         {
@@ -873,10 +903,16 @@ impl Gambit {
                 b.san,
                 grades()[g]
             );
-            let delta = format!(
-                "{} → {}",
-                score(a.white_score().unwrap()),
-                score(b.white_score().unwrap())
+            let delta = tr_format!(
+                "За {}   {} → {}",
+                "For {}   {} → {}",
+                if a.pos.turn().is_white() {
+                    tr!("белых", "White")
+                } else {
+                    tr!("чёрных", "Black")
+                },
+                score(a.lines[0].score),
+                score(a.played_score(b).unwrap())
             );
             return block
                 .child(
@@ -892,12 +928,16 @@ impl Gambit {
                                 .child(label(MARKS[g]).text_sm()),
                         )
                         .child(label(title).text_color(grade(g)).text_base())
-                        .child(spacer())
-                        .when(!self.library.hide_eval, |r| {
-                            r.child(dim(delta, cx).text_xs())
-                        }),
+                        .child(spacer()),
                 )
-                .child(feedback(a, b, g));
+                .when(!self.library.hide_eval && !b.pos.is_checkmate(), |r| {
+                    r.child(dim(delta, cx).text_sm())
+                })
+                .child(if self.live() && self.index == i + 1 {
+                    reply_feedback(b, &self.game.frames[self.index])
+                } else {
+                    feedback(a, b, g)
+                });
         }
         if self.busy && i != 0 {
             return block.child(tr!(
@@ -1054,7 +1094,7 @@ impl Gambit {
             );
         }
         let mut controls = row().gap_2();
-        if !self.finished() {
+        if !self.finished() && self.show_coach() {
             controls = controls.child(
                 btn(
                     "hint",
@@ -1075,7 +1115,7 @@ impl Gambit {
                 .tooltip(tr!("Подсказка  H", "Hint  H"))
                 .disabled(self.game.bot()),
             )
-        } else if self.puzzle.is_none() {
+        } else if self.finished() && self.puzzle.is_none() {
             controls = controls.child(
                 btn(
                     "results",
@@ -1094,7 +1134,7 @@ impl Gambit {
             controls = controls.child(
                 btn(
                     "undo",
-                    if self.finished() {
+                    if self.finished() || !self.show_coach() {
                         tr!("Отменить", "Undo")
                     } else {
                         ""
@@ -1107,8 +1147,10 @@ impl Gambit {
                 .large()
                 .h_12()
                 .font_weight(FontWeight::SEMIBOLD)
-                .when(self.finished(), |b| b.flex_1())
-                .when(!self.finished(), |b| b.size_12().flex_none())
+                .when(self.finished() || !self.show_coach(), |b| b.flex_1())
+                .when(!self.finished() && self.show_coach(), |b| {
+                    b.size_12().flex_none()
+                })
                 .tooltip(tr!("Отменить свой ход  Ctrl+Z", "Undo your move  Ctrl+Z"))
                 .disabled(self.game.undo_at().is_none()),
             )
@@ -1179,6 +1221,9 @@ impl Gambit {
                 true,
             ),
         ] {
+            if summary && !self.show_coach() {
+                continue;
+            }
             let active = self.summary == summary;
             tabs = tabs.child(
                 row()
@@ -1203,17 +1248,23 @@ impl Gambit {
                     ),
             );
         }
-        let tabs = tabs.child(spacer()).child(
-            tool(
-                "copy",
-                if self.copied { "check" } else { "copy" },
-                tr!("Скопировать PGN", "Copy PGN"),
-                Action::Copy,
-                cx,
-            )
-            .disabled(n == 0),
-        );
+        let tabs = tabs
+            .child(spacer())
+            .when(!self.show_coach(), |r| {
+                r.child(dim(tr!("Без тренера", "No coach"), cx))
+            })
+            .child(
+                tool(
+                    "copy",
+                    if self.copied { "check" } else { "copy" },
+                    tr!("Скопировать PGN", "Copy PGN"),
+                    Action::Copy,
+                    cx,
+                )
+                .disabled(n == 0),
+            );
         if self.live()
+            && self.show_coach()
             && !self.finished()
             && (self.table.is_some()
                 || self.frame().pos.halfmoves() >= 20
@@ -1256,7 +1307,7 @@ impl Gambit {
             .min_h_0()
             .id("moves-list")
             .overflow_y_scroll();
-        if self.summary {
+        if self.summary && self.show_coach() {
             if !self.game.settings.two {
                 let profile = self.game.performance();
                 let text = if self.finished() {
@@ -1339,10 +1390,24 @@ impl Gambit {
             }
             list=list.child(dim(tr!("Знак плюс означает перевес белых, минус — чёрных. Единица примерно равна пешке. М означает мат.", "Positive favors White, negative favors Black. One unit is about a pawn. M means mate."),cx).mx_4().my_2())
         } else if n == 0 {
-            list = list.child(self.opening_plan(cx));
+            list = if self.show_coach() {
+                list.child(self.opening_plan(cx))
+            } else {
+                list.child(
+                    dim(
+                        tr!(
+                            "Здесь появятся ходы партии.",
+                            "Your moves will appear here."
+                        ),
+                        cx,
+                    )
+                    .p_4(),
+                )
+            };
         } else {
             list = list.track_scroll(&self.scroll);
             if !compact
+                && self.show_coach()
                 && !self.analysis
                 && self.index <= 20
                 && let Some((name, idea)) = opening(&self.game, self.index)
@@ -1391,7 +1456,9 @@ impl Gambit {
                             .selected(i == self.index)
                             .when(i == self.index, |v| v.text_color(cx.theme().primary))
                             .flex_1();
-                        if let Some(g) = self.game.grade(i) {
+                        if self.show_coach()
+                            && let Some(g) = self.game.grade(i)
+                        {
                             button = button.child(label(MARKS[g]).text_color(grade(g)))
                         }
                         moves = moves.child(button);
@@ -1495,10 +1562,25 @@ impl Gambit {
         if self.panel != Panel::Play {
             return self.options(compact, cx);
         }
-        let mut area = panel(cx).h_full().overflow_hidden().when(
-            !self.analysis || self.index > 0 || self.error.is_some(),
-            |a| a.child(self.coach(cx)),
-        );
+        let mut area = panel(cx).h_full().overflow_hidden();
+        if self.show_coach() {
+            if !self.analysis || self.index > 0 || self.error.is_some() {
+                area = area.child(self.coach(cx));
+            }
+        } else if let Some(message) = &self.error {
+            area = area.child(dim(message.clone(), cx).p_3()).child(btn(
+                "retry",
+                tr!("Повторить", "Retry"),
+                Action::Retry,
+                cx,
+            ));
+        } else if let Some(note) = &self.castle_note {
+            area = area.child(dim(note.clone(), cx).p_3());
+        } else if self.live()
+            && let Some(result) = self.game.result()
+        {
+            area = area.child(label(result).p_4().text_color(cx.theme().primary));
+        }
         if let Some(n) = self.puzzle {
             let mut tasks = col().id("tasks").overflow_y_scroll().min_h_0().flex_1();
             for (i, (name, _)) in puzzles().iter().enumerate() {
@@ -1635,7 +1717,7 @@ impl Gambit {
         }
         let title = match self.panel {
             Panel::Guide => tr!("Как играть", "Getting started"),
-            Panel::Difficulty => tr!("Сила соперника", "Opponent strength"),
+            Panel::Difficulty => tr!("Соперник и тренер", "Opponent and coach"),
             Panel::Setup => tr!("Новая партия", "New game"),
             Panel::Engine => tr!("Движок", "Engine"),
             Panel::Updates => tr!("Обновления", "Updates"),
@@ -1661,7 +1743,7 @@ impl Gambit {
             Panel::Setup => {
                 pane = pane.when(compact, |v| v.gap_2());
                 let d = &self.draft;
-                pane = pane.child(label(tr!("Соперник", "Opponent"))).child(
+                pane = pane.when(!compact, |p| p.child(label(tr!("Соперник", "Opponent")))).child(
                     row()
                         .gap_2()
                         .child(
@@ -1684,7 +1766,7 @@ impl Gambit {
                         ),
                 );
                 if !d.two {
-                    pane = pane.child(self.level_picker(compact, cx))
+                    pane = pane.child(self.coach_picker(compact, cx)).child(self.level_picker(compact, cx))
                 }
                 pane = pane
                     .child(label(if d.two {
@@ -1750,6 +1832,7 @@ impl Gambit {
                     )
             }
             Panel::Difficulty => pane = pane
+                .child(self.coach_picker(compact, cx))
                 .child(self.level_picker(compact, cx))
                 .child(spacer())
                 .child(dim(
@@ -1809,7 +1892,7 @@ impl Gambit {
                     tr!("Компьютер пока не готов к ничьей.", "The computer is not ready to draw yet.")
                 };
                 pane=pane.child(label(status).text_color(cx.theme().primary))
-                    .when_some(tb, |p,t|p.child(label(format!("Syzygy  ·  {}",t.label())).text_sm())
+                    .when_some(tb.filter(|_| self.show_coach()), |p,t|p.child(label(format!("Syzygy  ·  {}",t.label())).text_sm())
                       .child(dim(t.advice(&g.last().pos,false),cx)))
                     .when(tb.is_none()&&!g.settings.two, |p|p.child(dim(tr!("Вне таблиц бот принимает ничью после 20 полных ходов при устойчиво равной оценке и без недавних взятий или ходов пешками.", "Outside the tables, the bot accepts after 20 full moves with a stable, even score and no recent captures or pawn moves."),cx)))
                     .child(col().p_3().rounded_lg().gap_2().bg(cx.theme().muted)

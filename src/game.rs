@@ -134,6 +134,8 @@ pub struct Record {
     #[serde(default = "default_elo")]
     pub elo: u16,
     pub two: bool,
+    #[serde(default)]
+    pub coach_off: bool,
     pub moves: Vec<String>,
     pub lines: Vec<Vec<Line>>,
     pub resigned: bool,
@@ -147,6 +149,9 @@ pub struct Record {
     pub initial_level: usize,
 }
 impl Record {
+    pub fn coached(&self) -> bool {
+        self.two || !self.coach_off
+    }
     pub fn rating(&self) -> u16 {
         if RATINGS.contains(&self.elo) {
             self.elo
@@ -248,6 +253,32 @@ pub struct Frame {
     pub ending: Option<String>,
 }
 impl Frame {
+    pub fn close_alternative(&self) -> Option<&Line> {
+        let best = self.lines.first()?;
+        if best.score.abs() >= 19000 {
+            return None;
+        }
+        self.lines
+            .iter()
+            .skip(1)
+            .find(|line| line.depth == best.depth && close_scores(best.score, line.score))
+    }
+
+    // Compare candidates from the same search. A fresh search after the move
+    // can shift the whole evaluation, especially after a longer hint search.
+    pub fn played_score(&self, next: &Frame) -> Option<i32> {
+        let after = -next.evaluation()?;
+        if next.ending.is_some() || after.abs() > 29000 {
+            return Some(after);
+        }
+        let best = self.lines.first()?;
+        let same_search = self
+            .lines
+            .iter()
+            .find(|line| line.depth == best.depth && line.first(&self.pos) == next.played);
+        Some(same_search.map_or(after, |l| l.score))
+    }
+
     pub fn move_note(&self, m: Move) -> String {
         if self.lines.first().and_then(|l| l.first(&self.pos)) == Some(m) {
             self.hint_text(false)
@@ -487,11 +518,18 @@ impl Game {
         }
         let (a, b) = (&self.frames[i - 1], &self.frames[i]);
         let best = a.lines.first()?;
-        let after = -b.evaluation()?;
+        let after = a.played_score(b)?;
         if best.first(&a.pos) == b.played || b.pos.is_checkmate() {
             return Some(0);
         }
         let before = best.score;
+        if close_scores(before, after)
+            && a.lines
+                .iter()
+                .any(|l| l.depth == best.depth && l.first(&a.pos) == b.played)
+        {
+            return Some(0);
+        }
         if after < -29000 && before >= -29000 {
             return Some(5);
         }
@@ -508,6 +546,9 @@ impl Game {
             _ => 5,
         })
     }
+    pub fn pause_for_coach(&self) -> bool {
+        self.settings.coached() && self.grade(self.len()).is_some_and(|g| g >= 3)
+    }
     pub fn choose(&self) -> Option<Move> {
         let f = self.last();
         let best = f.lines.first()?;
@@ -520,7 +561,11 @@ impl Game {
             let fraction = (self.settings.rating().saturating_sub(400) as f32 / 920.).min(1.);
             (0.72 - 0.60 * fraction, (650. - 550. * fraction) as i32)
         } else {
-            ([0.50, 0.22, 0.045][level], [450, 160, 50][level])
+            match level {
+                0 => (0.50, 450),
+                1 => (0., 160),
+                _ => (0., 50),
+            }
         };
         if fastrand::f32() < chance {
             let options = f.pos.legal_moves();
@@ -922,6 +967,63 @@ pub fn explain(pos: &Chess, m: Move, hint: bool) -> String {
         ),
     )
 }
+pub fn close_scores(a: i32, b: i32) -> bool {
+    a == b || (a.abs() < 19000 && b.abs() < 19000 && (a - b).abs() <= 10)
+}
+
+pub fn reply_feedback(before: &Frame, actual: &Frame) -> String {
+    let reply = actual.played.unwrap();
+    let played = &actual.san;
+    if let Some(result) = &actual.ending {
+        return tr_format!(
+            "Ответ компьютера — {played}. {result}",
+            "Computer reply — {played}. {result}"
+        );
+    }
+    let lead = if let Some(line) = before
+        .lines
+        .first()
+        .filter(|l| l.first(&before.pos) != Some(reply))
+    {
+        tr_format!(
+            "Компьютер сыграл {played}. Первый вариант анализа — {}.",
+            "The computer played {played}. The top line was {}.",
+            line.san(&before.pos, 1)
+        )
+    } else {
+        tr_format!(
+            "Компьютер ответил {played}.",
+            "The computer replied with {played}."
+        )
+    };
+    if actual.pos.is_check() {
+        return tr_format!(
+            "{lead} Ваш король под шахом.",
+            "{lead} Your king is in check."
+        );
+    }
+    let to = dest(reply);
+    if !reply.is_castle()
+        && let Some(target) = targets(&actual.pos, to)
+            .into_iter()
+            .max_by_key(|sq| value(actual.pos.board().role_at(*sq).unwrap()))
+    {
+        return tr_format!(
+            "{lead} С {to} соперник атакует {} на {target}.",
+            "{lead} From {to}, your opponent attacks {} on {target}.",
+            object(actual.pos.board().role_at(target).unwrap())
+        );
+    }
+    if let Some(victim) = reply.capture() {
+        return tr_format!(
+            "{lead} Соперник забрал {}. Проверьте ответные взятия.",
+            "{lead} Your opponent took {}. Check for recaptures.",
+            object(victim)
+        );
+    }
+    lead
+}
+
 pub fn feedback(a: &Frame, b: &Frame, grade: usize) -> String {
     let played = b.played.unwrap();
     if grade < 3 {
@@ -1034,6 +1136,67 @@ pub fn feedback(a: &Frame, b: &Frame, grade: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn line(token: &str, score: i32) -> Line {
+        Line {
+            score,
+            depth: 18,
+            moves: vec![token.to_owned()],
+        }
+    }
+    #[test]
+    fn played_reply_is_distinct_from_the_engine_line() {
+        let mut game = Game::load(Record::default());
+        game.frames[0].lines.push(line("e2e4", 25));
+        game.push(legal(&game.last().pos, "e2e4").unwrap());
+        game.frames[1].lines.push(line("c7c5", -20));
+        game.push(legal(&game.last().pos, "e7e5").unwrap());
+        let [_, b, c] = &game.frames[..] else {
+            unreachable!()
+        };
+        let text = reply_feedback(b, c);
+        assert!(text.contains("e5") && text.contains("c5"));
+    }
+    #[test]
+    fn quiet_game_keeps_settings_and_does_not_pause_after_blunder() {
+        let mut r = serde_json::to_value(Record::default()).unwrap();
+        assert!(Record::default().coached());
+        r["coach_off"] = true.into();
+        let mut g = Game::load(serde_json::from_value(r).unwrap());
+        g.frames[0].lines.push(line("e2e4", 15));
+        g.push(legal(&g.last().pos, "f2f3").unwrap());
+        g.frames[1].lines.push(line("e7e5", 320));
+        let mut restored = Game::load(g.record());
+        assert!(restored.bot());
+        assert_eq!(restored.grade(1), Some(5));
+        assert!(!restored.pause_for_coach());
+        assert!(!restored.settings.coached());
+        restored.settings.two = true;
+        assert!(restored.settings.coached());
+    }
+    #[test]
+    fn grades_use_same_search_for_close_alternatives() {
+        let mut g = Game::load(Record::default());
+        g.frames[0].lines = vec![line("e2e4", 35), line("d2d4", 32)];
+        g.push(legal(&g.last().pos, "d2d4").unwrap());
+        g.frames[1].lines.push(line("d7d5", 68));
+        assert_eq!(g.grade(1), Some(0));
+        g.frames[0].lines[1].score = 4;
+        assert_eq!(g.grade(1), Some(2));
+        g.frames[1].lines[0].score = MATE - 2;
+        assert_eq!(g.grade(1), Some(5));
+    }
+    #[test]
+    fn casual_and_advanced_stay_within_evaluated_choices() {
+        let mut g = Game::load(Record::default());
+        g.frames[0].lines = vec![line("e2e4", 35), line("d2d4", 33), line("f2f3", -300)];
+        for level in [1, 2] {
+            g.settings.level = level;
+            for _ in 0..250 {
+                let m = g.choose().unwrap();
+                assert!(matches!(dest(m), Square::E4 | Square::D4));
+            }
+        }
+    }
     fn example(moves: &str, pv: &str, score: i32) -> Frame {
         let mut game = Game::load(Record {
             moves: moves.split_whitespace().map(str::to_string).collect(),

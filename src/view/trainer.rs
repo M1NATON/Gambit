@@ -3,11 +3,31 @@ use crate::lesson::Lesson;
 use gpui_kit::{AnimationExt, component::scroll::ScrollableElement};
 
 impl Gambit {
+    pub(super) fn coach_picker(&self, compact: bool, cx: &mut Context<Self>) -> Div {
+        let mut picker = row().gap_2();
+        for (off, id, label) in [
+            (false, "with-coach", tr!("С тренером", "With coach")),
+            (true, "no-coach", tr!("Без тренера", "No coach")),
+        ] {
+            picker = picker.child(
+                choice(
+                    btn(id, label, Action::CoachOff(off), cx),
+                    self.draft.coach_off == off,
+                    compact,
+                    cx,
+                )
+                .flex_1(),
+            );
+        }
+        picker
+    }
     pub(super) fn level_picker(&self, compact: bool, cx: &mut Context<Self>) -> Div {
         let d = &self.draft;
-        let mut picker = col().gap_2().when(self.panel == Panel::Setup, |p| {
-            p.child(label(tr!("Сила соперника", "Opponent strength")))
-        });
+        let mut picker = col()
+            .gap_2()
+            .when(self.panel == Panel::Setup && !compact, |p| {
+                p.child(label(tr!("Сила соперника", "Opponent strength")))
+            });
         for pair in [0, 2] {
             let mut r = row().gap_2();
             for i in [pair, pair + 1] {
@@ -109,7 +129,7 @@ impl Gambit {
             return picker.child(r).when(!compact || self.panel==Panel::Difficulty,|p|p.child(dim(if n<1320 {tr!("Учебная имитация до 1320 Эло. Рейтинг приблизительный.","Simulated below 1320 Elo. Approximate strength.")}else{tr!("Цель Stockfish от 1320 до 3190. Сила зависит от времени на ход.","Stockfish target from 1320 to 3190. Strength depends on time per move.")},cx)));
         }
         let picker = picker.child(dim(desc, cx).line_height(rems(1.15)));
-        if self.panel != Panel::Difficulty {
+        if self.panel != Panel::Difficulty || compact {
             return picker;
         }
         let stats = self.game.performance();

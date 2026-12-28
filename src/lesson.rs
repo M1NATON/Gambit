@@ -283,8 +283,16 @@ impl Lesson {
         );
         first[1] = played.clone();
         let second = path(root, best, &alt.moves[1..]);
-        let contrast = difference(&first, &second, grade);
-        let after = -played.evaluation()?;
+        let after = root.played_score(played)?;
+        let contrast = if grade == 0 && close_scores(after, alt.score) {
+            tr!(
+                "Оба хода практически равноценны. Сравните, какие ответы они оставляют сопернику.",
+                "Both moves are about equally strong. Compare the replies each one allows."
+            )
+            .into()
+        } else {
+            difference(&first, &second, grade)
+        };
         let titles = [
             format!("{}   {}", played.san, score(after)),
             format!("{}   {}", second[1].san, score(alt.score)),

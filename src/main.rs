@@ -67,6 +67,7 @@ enum Action {
     ReviewMistake,
     RandomPuzzle,
     Two(bool),
+    CoachOff(bool),
     Level(usize),
     Flip,
     Hint,
@@ -218,7 +219,7 @@ impl Gambit {
         if first_launch {
             this.save();
         }
-        if this.finished() {
+        if this.finished() && this.game.settings.coached() {
             this.panel = Panel::Report;
         }
         this
@@ -244,7 +245,7 @@ impl Gambit {
             && self.live()
             && !self.finished()
             && !self.game.bot()
-            && (!self.busy || self.puzzle.is_some())
+            && (!self.busy || self.puzzle.is_some() || !self.game.settings.coached())
     }
     fn clear(&mut self) {
         self.selected = None;
@@ -358,7 +359,7 @@ impl Gambit {
     }
     fn reply_later(&mut self, cx: &mut Context<Self>) {
         if self.live() && self.game.bot() && !self.finished() {
-            if self.game.grade(self.index).is_some_and(|g| g >= 3) {
+            if self.game.pause_for_coach() {
                 self.paused = true;
                 return;
             }
@@ -404,7 +405,7 @@ impl Gambit {
         if animate {
             self.flight = Some(motion::Flight::new(m, color))
         }
-        if self.finished() && self.puzzle.is_none() {
+        if self.finished() && self.puzzle.is_none() && self.game.settings.coached() {
             self.panel = Panel::Report
         }
         self.index = self.game.len();
@@ -501,11 +502,14 @@ impl Gambit {
                         level: self.library.current.level,
                         black: self.library.current.black,
                         two: self.library.current.two,
+                        coach_off: self.library.current.coach_off,
                         ..Default::default()
                     }
                 }
             }
             Action::ApplyLevel => {
+                self.game.settings.coach_off = self.draft.coach_off;
+                self.summary = false;
                 self.game.settings.elo = self.draft.rating();
                 self.game.settings.level = self.draft.level;
                 if self.draft.level == AUTO
@@ -617,6 +621,7 @@ impl Gambit {
             Action::Filter(n) => self.filter = n,
             Action::Level(n) => self.draft.level = n,
             Action::Two(v) => self.draft.two = v,
+            Action::CoachOff(v) => self.draft.coach_off = v,
             Action::Palette(n) => {
                 self.library.palette = n;
                 self.save()
@@ -633,7 +638,7 @@ impl Gambit {
             Action::Hint => {
                 if self.panel == Panel::Play && !self.finished() && self.live() && !self.game.bot()
                 {
-                    if self.lesson.is_some() {
+                    if self.lesson.is_some() || !self.game.settings.coached() {
                         return;
                     }
                     self.register_help();
@@ -683,14 +688,22 @@ impl Gambit {
                     && self.game.accepts_draw(self.table.as_ref())
                 {
                     self.game.settings.agreed_draw = true;
-                    self.panel = Panel::Report;
+                    self.panel = if self.game.settings.coached() {
+                        Panel::Report
+                    } else {
+                        Panel::Play
+                    };
                     self.save();
                 }
             }
             Action::ConfirmResign => {
                 if self.live() && !self.finished() && !self.game.bot() {
                     self.game.settings.resigned = true;
-                    self.panel = Panel::Report;
+                    self.panel = if self.game.settings.coached() {
+                        Panel::Report
+                    } else {
+                        Panel::Play
+                    };
                     self.save();
                     self.refresh(cx)
                 }
